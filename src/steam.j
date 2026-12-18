@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: LGPL-3.0-only
 # SPDX-FileCopyrightText: Copyright (C) 2026 mplx <mplx@jennifer-lang.dev>
-# pragma-jennifer-version: >=0.28.0
+# pragma-jennifer-version: >=0.29.0
 
 /**
  * steam - a typed client for Valve's Steam Web API (`api.steampowered.com`),
@@ -12,11 +12,10 @@
  * `Error{kind: "steam"}`, except the generic kinds: a reached cap ("limit"),
  * a deadline ("timeout"), a connection closed mid-reply ("closed"), a
  * cancelled task ("cancelled") and a host that cannot be reached (the
- * transport's `net.NetError`, kind "net"), all passed on. The topic files under `topics/` are spliced in
- * with `include`, so this file is the module boundary.
+ * transport's `net.NetError`, kind "net"), all passed on. The topic files under `topics/` are
+ * spliced in with `include`, so this file is the module boundary.
  *
  * @module steam
- * @version 0.3.0
  * @license LGPL-3.0-only
  * @see https://steamcommunity.com/dev
  * @see https://partner.steamgames.com/doc/webapi_overview
