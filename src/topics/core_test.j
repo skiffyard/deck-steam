@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: LGPL-3.0-only
 # SPDX-FileCopyrightText: Copyright (C) 2026 mplx <mplx@jennifer-lang.dev>
-# pragma-jennifer-version: >=0.28.0
+# pragma-jennifer-version: >=0.29.0
 
 # steam - white-box tests for the core topic.
 # Spliced into steam_test.j via include - run with:
@@ -245,7 +245,8 @@ func tooManySteamIds() {
 }
 
 func testNodeString() {
-    def v as json.Value init json.decode('{"s": "x", "i": 7, "f": 1.5, "b": true, "n": null, "l": []}');
+    def v as json.Value init json.decode('{"s": "x", "i": 7, "f": 1.5, "b": true, ' +
+        '"n": null, "l": []}');
     testing.assertEqual(nodeString($v, "/s"), "x");
     testing.assertEqual(nodeString($v, "/i"), "7");
     testing.assertEqual(nodeString($v, "/b"), "true");
@@ -255,7 +256,8 @@ func testNodeString() {
 }
 
 func testNodeInt() {
-    def v as json.Value init json.decode('{"i": 7, "f": 2.9, "s": "42", "junk": "x", "b": true, "n": null}');
+    def v as json.Value init json.decode('{"i": 7, "f": 2.9, "s": "42", "junk": "x", ' +
+        '"b": true, "n": null}');
     testing.assertEqual(nodeInt($v, "/i"), 7);
     testing.assertEqual(nodeInt($v, "/f"), 2);
     testing.assertEqual(nodeInt($v, "/s"), 42);
@@ -275,7 +277,8 @@ func testNodeFloat() {
 }
 
 func testNodeBool() {
-    def v as json.Value init json.decode('{"t": true, "one": 1, "zero": 0, "yes": "yes", "no": "no"}');
+    def v as json.Value init json.decode('{"t": true, "one": 1, "zero": 0, "yes": "yes", ' +
+        '"no": "no"}');
     testing.assertTrue(nodeBool($v, "/t"));
     testing.assertTrue(nodeBool($v, "/one"));
     testing.assertFalse(nodeBool($v, "/zero"));
@@ -301,7 +304,8 @@ func testNodeStringList() {
 }
 
 func testNodeFieldList() {
-    def v as json.Value init json.decode('{"genres": [{"id": "1", "description": "Action"}, {"description": "Indie"}]}');
+    def v as json.Value init json.decode('{"genres": [{"id": "1", "description": "Action"}, ' +
+        '{"description": "Indie"}]}');
     testing.assertEqual(nodeFieldList($v, "/genres", "description"), ["Action", "Indie"]);
 }
 

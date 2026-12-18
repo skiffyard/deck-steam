@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: LGPL-3.0-only
 # SPDX-FileCopyrightText: Copyright (C) 2026 mplx <mplx@jennifer-lang.dev>
-# pragma-jennifer-version: >=0.28.0
+# pragma-jennifer-version: >=0.29.0
 
 # steam - the ISteamRemoteStorage interface: Workshop items and collections.
 # Spliced into steam.j via include - not a standalone module.
@@ -119,7 +119,9 @@ export def struct Collection {
  *   def items as list of steam.PublishedFile init
  *       steam.publishedFileDetails($c, ["450814997"]);
  */
-export func publishedFileDetails(c as Client, publishedFileIds as list of string) {
+export func publishedFileDetails(
+    c as Client,
+    publishedFileIds as list of string) as list of PublishedFile {
     def form as map of string to string init fileIdForm($publishedFileIds, "itemcount");
     def body as json.Value init apiPost(
         $c,
@@ -146,7 +148,7 @@ export func publishedFileDetails(c as Client, publishedFileIds as list of string
  * @throws {Error} kind "steam" when Steam has no such item, or as
  *                 `publishedFileDetails` does
  */
-export func publishedFile(c as Client, publishedFileId as string) {
+export func publishedFile(c as Client, publishedFileId as string) as PublishedFile {
     def found as list of PublishedFile init publishedFileDetails($c, [$publishedFileId]);
     if (len($found) == 0) {
         raiseError("the Workshop has no item " + strings.trim($publishedFileId));
@@ -163,7 +165,7 @@ export func publishedFile(c as Client, publishedFileId as string) {
  * @throws {Error} kind "steam" on an empty or oversized batch, on an id
  *                 that is not a number, or on a broken reply
  */
-export func collectionDetails(c as Client, collectionIds as list of string) {
+export func collectionDetails(c as Client, collectionIds as list of string) as list of Collection {
     def form as map of string to string init fileIdForm($collectionIds, "collectioncount");
     def body as json.Value init apiPost(
         $c,
@@ -190,7 +192,7 @@ export func collectionDetails(c as Client, collectionIds as list of string) {
  *   def ids as list of string init steam.collectionItems($c, "123456789");
  *   def items as list of steam.PublishedFile init steam.publishedFileDetails($c, $ids);
  */
-export func collectionItems(c as Client, collectionId as string) {
+export func collectionItems(c as Client, collectionId as string) as list of string {
     def found as list of Collection init collectionDetails($c, [$collectionId]);
     if (len($found) == 0 or not $found[0].found) {
         raiseError("the Workshop has no collection " + strings.trim($collectionId));
@@ -209,7 +211,7 @@ export func collectionItems(c as Client, collectionId as string) {
  * @return {string} the item's URL
  * @throws {Error} kind "steam" when the id is not a number
  */
-export func workshopUrl(publishedFileId as string) {
+export func workshopUrl(publishedFileId as string) as string {
     return COMMUNITY_BASE + "/sharedfiles/filedetails/?id=" +
         ensureFileId($publishedFileId);
 }
@@ -221,7 +223,7 @@ export func workshopUrl(publishedFileId as string) {
  * @return {string} the browse URL
  * @throws {Error} kind "steam" when the app id is not positive
  */
-export func workshopBrowseUrl(appId as int) {
+export func workshopBrowseUrl(appId as int) as string {
     return STORE_BASE + "/app/" + convert.toString(ensureAppId($appId)) + "/workshop/";
 }
 
@@ -231,7 +233,7 @@ export func workshopBrowseUrl(appId as int) {
  * @param visibility {int} one of the `WORKSHOP_*` constants
  * @return {string} e.g. "public", or "unknown" for anything else
  */
-export func workshopVisibilityName(visibility as int) {
+export func workshopVisibilityName(visibility as int) as string {
     match ($visibility) {
         when 0 { return "public"; }
         when 1 { return "friends only"; }

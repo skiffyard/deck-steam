@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: LGPL-3.0-only
 # SPDX-FileCopyrightText: Copyright (C) 2026 mplx <mplx@jennifer-lang.dev>
-# pragma-jennifer-version: >=0.28.0
+# pragma-jennifer-version: >=0.29.0
 
 # steam - Steam id parsing, conversion, and profile URLs.
 # Spliced into steam.j via include - not a standalone module.
@@ -99,7 +99,7 @@ export def struct SteamId {
  *   def p as steam.SteamId init steam.parseSteamId("76561197960287930");
  *   io.printf("account %d\n", $p.accountId);
  */
-export func parseSteamId(id64 as string) {
+export func parseSteamId(id64 as string) as SteamId {
     def value as int init steamIdNumber($id64);
     return SteamId{
         id64: convert.toString($value),
@@ -120,7 +120,7 @@ export func parseSteamId(id64 as string) {
  * @return {string} the 17-digit decimal id
  * @throws {Error} kind "steam" when a field is outside the range Steam uses
  */
-export func toSteamId64(parts as SteamId) {
+export func toSteamId64(parts as SteamId) as string {
     ensureRange($parts.universe, UNIVERSE_PUBLIC, UNIVERSE_MAX, "universe");
     ensureRange($parts.accountType, 0, ACCOUNT_ANON_USER, "account type");
     ensureRange($parts.instance, 0, 0xfffff, "instance");
@@ -139,7 +139,7 @@ export func toSteamId64(parts as SteamId) {
  * @param text {string} the candidate
  * @return {bool} true for an individual-account id64
  */
-export func isSteamId64(text as string) {
+export func isSteamId64(text as string) as bool {
     if (not isSteamId($text)) {
         return false;
     }
@@ -155,7 +155,7 @@ export func isSteamId64(text as string) {
  * @param text {string} the candidate
  * @return {bool} true when the digits decode to a real universe and type
  */
-export func isSteamId(text as string) {
+export func isSteamId(text as string) as bool {
     def digits as string init strings.trim($text);
     if (len($digits) < 17 or len($digits) > 20 or not isDigits($digits)) {
         return false;
@@ -178,7 +178,7 @@ export func isSteamId(text as string) {
  * @return {int} the account number
  * @throws {Error} kind "steam" when the text is not a 64-bit Steam id
  */
-export func accountId(id64 as string) {
+export func accountId(id64 as string) as int {
     return parseSteamId($id64).accountId;
 }
 
@@ -189,7 +189,7 @@ export func accountId(id64 as string) {
  * @return {string} the 17-digit decimal id
  * @throws {Error} kind "steam" when the number is out of range
  */
-export func steamId64FromAccountId(account as int) {
+export func steamId64FromAccountId(account as int) as string {
     ensureRange($account, 1, 0xffffffff, "account id");
     return convert.toString(INDIVIDUAL_BASE + $account);
 }
@@ -204,7 +204,7 @@ export func steamId64FromAccountId(account as int) {
  * @example
  *   steam.toSteamId2("76561197960287930");   # STEAM_1:0:11101
  */
-export func toSteamId2(id64 as string) {
+export func toSteamId2(id64 as string) as string {
     def parts as SteamId init parseSteamId($id64);
     requireIndividual($parts, "STEAM_ ids");
     return "STEAM_" + convert.toString($parts.universe) + ":" +
@@ -220,7 +220,7 @@ export func toSteamId2(id64 as string) {
  * @return {string} e.g. "[U:1:22202]"
  * @throws {Error} kind "steam" when the text is not a 64-bit Steam id
  */
-export func toSteamId3(id64 as string) {
+export func toSteamId3(id64 as string) as string {
     def parts as SteamId init parseSteamId($id64);
     return "[" + typeLetter($parts.accountType) + ":" +
         convert.toString($parts.universe) + ":" +
@@ -235,7 +235,7 @@ export func toSteamId3(id64 as string) {
  * @return {string} the 17-digit decimal id
  * @throws {Error} kind "steam" when the text is not in that form
  */
-export func fromSteamId2(text as string) {
+export func fromSteamId2(text as string) as string {
     def raw as string init strings.trim($text);
     if (not strings.startsWith(strings.upper($raw), "STEAM_")) {
         raiseError("\"" + $raw + "\" is not a STEAM_X:Y:Z id");
@@ -272,7 +272,7 @@ export func fromSteamId2(text as string) {
  * @return {string} the 17-digit decimal id
  * @throws {Error} kind "steam" when the text is not in that form
  */
-export func fromSteamId3(text as string) {
+export func fromSteamId3(text as string) as string {
     def raw as string init strings.trim($text);
     def body as string init $raw;
     if (strings.startsWith($body, "[") and strings.endsWith($body, "]")) {
@@ -308,7 +308,7 @@ export func fromSteamId3(text as string) {
  * @example
  *   steam.normalizeSteamId("[U:1:22202]");   # 76561197960287930
  */
-export func normalizeSteamId(text as string) {
+export func normalizeSteamId(text as string) as string {
     def raw as string init strings.trim($text);
     if ($raw == "") {
         raiseError("a Steam id is required");
@@ -332,7 +332,7 @@ export func normalizeSteamId(text as string) {
  * @param text {string} the candidate
  * @return {bool} true when it parses as a Steam id in any notation
  */
-export func looksLikeSteamId(text as string) {
+export func looksLikeSteamId(text as string) as bool {
     try {
         normalizeSteamId($text);
         return true;
@@ -348,7 +348,7 @@ export func looksLikeSteamId(text as string) {
  * @return {string} e.g. "https://steamcommunity.com/profiles/76561197960287930"
  * @throws {Error} kind "steam" when the id does not parse
  */
-export func profileUrl(id64 as string) {
+export func profileUrl(id64 as string) as string {
     return COMMUNITY_BASE + "/profiles/" + normalizeSteamId($id64);
 }
 
@@ -362,7 +362,7 @@ export func profileUrl(id64 as string) {
  * @return {string} e.g. "https://steamcommunity.com/id/gabelogannewell"
  * @throws {Error} kind "steam" when the name is blank
  */
-export func vanityProfileUrl(vanity as string) {
+export func vanityProfileUrl(vanity as string) as string {
     return COMMUNITY_BASE + "/id/" + uri.encode(ensureText($vanity, "vanity name"));
 }
 
@@ -373,7 +373,7 @@ export func vanityProfileUrl(vanity as string) {
  * @return {string} e.g. "https://steamcommunity.com/gid/103582791429521412"
  * @throws {Error} kind "steam" when the id does not parse
  */
-export func groupUrl(id64 as string) {
+export func groupUrl(id64 as string) as string {
     return COMMUNITY_BASE + "/gid/" + normalizeSteamId($id64);
 }
 
@@ -383,7 +383,7 @@ export func groupUrl(id64 as string) {
  * @param accountType {int} the type bits, e.g. from `parseSteamId`
  * @return {string} e.g. "individual", or "unknown" for a reserved value
  */
-export func accountTypeName(accountType as int) {
+export func accountTypeName(accountType as int) as string {
     match ($accountType) {
         when 0 { return "invalid"; }
         when 1 { return "individual"; }

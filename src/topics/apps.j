@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: LGPL-3.0-only
 # SPDX-FileCopyrightText: Copyright (C) 2026 mplx <mplx@jennifer-lang.dev>
-# pragma-jennifer-version: >=0.28.0
+# pragma-jennifer-version: >=0.29.0
 
 # steam - the ISteamApps and ISteamWebAPIUtil interfaces: the app catalogue.
 # Spliced into steam.j via include - not a standalone module.
@@ -114,7 +114,7 @@ export def struct ApiMethod {
  * @throws {Error} kind "steam" without a key, on a negative `lastAppId`, on
  *                 a page size outside 1-50000, or on a broken reply
  */
-export func appListPage(c as Client, lastAppId as int, maxResults as int) {
+export func appListPage(c as Client, lastAppId as int, maxResults as int) as AppListPage {
     requireKey($c, "reading the app catalogue");
     if ($lastAppId < 0) {
         raiseError("the resume app id must not be negative");
@@ -154,7 +154,7 @@ export func appListPage(c as Client, lastAppId as int, maxResults as int) {
  *       io.printf("%d|pad=7  %s\n", $a.appId, $a.name);
  *   }
  */
-export func appList(c as Client, maxPages as int) {
+export func appList(c as Client, maxPages as int) as list of App {
     ensureCount($maxPages, "pages");
     def out as list of App init [];
     def cursor as int init 0;
@@ -179,7 +179,7 @@ export func appList(c as Client, maxPages as int) {
  * @return {list of App} every app whose name contains the term
  * @throws {Error} kind "steam" when the term is blank
  */
-export func findApps(apps as list of App, term as string) {
+export func findApps(apps as list of App, term as string) as list of App {
     def needle as string init strings.lower(ensureText($term, "search term"));
     def hits as list of App init [];
     for (def a in $apps) {
@@ -198,7 +198,7 @@ export func findApps(apps as list of App, term as string) {
  * @return {App} the entry, or an app with id 0 and no name when absent
  * @throws {Error} kind "steam" when the app id is not positive
  */
-export func appById(apps as list of App, appId as int) {
+export func appById(apps as list of App, appId as int) as App {
     ensureAppId($appId);
     for (def a in $apps) {
         if ($a.appId == $appId) {
@@ -218,7 +218,7 @@ export func appById(apps as list of App, appId as int) {
  * @throws {Error} kind "steam" on a bad app id, a negative version, or a
  *                 broken reply
  */
-export func upToDateCheck(c as Client, appId as int, version as int) {
+export func upToDateCheck(c as Client, appId as int, version as int) as VersionCheck {
     if ($version < 0) {
         raiseError("the client version must not be negative");
     }
@@ -244,7 +244,7 @@ export func upToDateCheck(c as Client, appId as int, version as int) {
  * @return {list of GameServer} the servers Steam knows there
  * @throws {Error} kind "steam" on a blank address or a broken reply
  */
-export func serversAtAddress(c as Client, address as string) {
+export func serversAtAddress(c as Client, address as string) as list of GameServer {
     def params as map of string to string init {"addr": ensureText($address, "server address")};
     def body as json.Value init apiGet($c, "ISteamApps", "GetServersAtAddress", 1, $params);
     def out as list of GameServer init [];
@@ -261,7 +261,7 @@ export func serversAtAddress(c as Client, address as string) {
  * @return {ServerInfo} Steam's current time
  * @throws {Error} kind "steam" on a broken reply
  */
-export func serverInfo(c as Client) {
+export func serverInfo(c as Client) as ServerInfo {
     def body as json.Value init apiGet($c, "ISteamWebAPIUtil", "GetServerInfo", 1, {});
     return ServerInfo{
         serverTime: nodeInt($body, "/servertime"),
@@ -277,7 +277,7 @@ export func serverInfo(c as Client) {
  * @return {list of ApiMethod} every method, flattened across interfaces
  * @throws {Error} kind "steam" on a broken reply
  */
-export func supportedApiList(c as Client) {
+export func supportedApiList(c as Client) as list of ApiMethod {
     def body as json.Value init apiGet($c, "ISteamWebAPIUtil", "GetSupportedAPIList", 1, {});
     def out as list of ApiMethod init [];
     for (def i in 0..nodeLength($body, "/apilist/interfaces")) {
@@ -304,7 +304,7 @@ export func supportedApiList(c as Client) {
  * @return {string} e.g. "https://store.steampowered.com/app/440"
  * @throws {Error} kind "steam" when the app id is not positive
  */
-export func storePageUrl(appId as int) {
+export func storePageUrl(appId as int) as string {
     return STORE_BASE + "/app/" + convert.toString(ensureAppId($appId));
 }
 
@@ -315,7 +315,7 @@ export func storePageUrl(appId as int) {
  * @return {string} the image URL
  * @throws {Error} kind "steam" when the app id is not positive
  */
-export func headerImageUrl(appId as int) {
+export func headerImageUrl(appId as int) as string {
     return appImageUrl($appId, "header.jpg");
 }
 
@@ -326,7 +326,7 @@ export func headerImageUrl(appId as int) {
  * @return {string} the image URL
  * @throws {Error} kind "steam" when the app id is not positive
  */
-export func capsuleImageUrl(appId as int) {
+export func capsuleImageUrl(appId as int) as string {
     return appImageUrl($appId, "capsule_231x87.jpg");
 }
 

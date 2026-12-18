@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: LGPL-3.0-only
 # SPDX-FileCopyrightText: Copyright (C) 2026 mplx <mplx@jennifer-lang.dev>
-# pragma-jennifer-version: >=0.28.0
+# pragma-jennifer-version: >=0.29.0
 
 # steam - the Community Market: item prices and the money parsing they need.
 # Spliced into steam.j via include - not a standalone module.
@@ -59,7 +59,7 @@ export def struct MarketPrice {
  *       steam.priceOverview($c, 730, "AK-47 | Redline (Field-Tested)");
  *   io.printf("%s (%d sold today)\n", $q.lowestPrice, $q.volume);
  */
-export func priceOverview(c as Client, appId as int, marketHashName as string) {
+export func priceOverview(c as Client, appId as int, marketHashName as string) as MarketPrice {
     def params as map of string to string init {
         "appid": convert.toString(ensureAppId($appId)),
         "currency": convert.toString($c.currency),
@@ -79,7 +79,7 @@ export func priceOverview(c as Client, appId as int, marketHashName as string) {
  * @example
  *   steam.marketListingUrl(730, "AK-47 | Redline (Field-Tested)");
  */
-export func marketListingUrl(appId as int, marketHashName as string) {
+export func marketListingUrl(appId as int, marketHashName as string) as string {
     return COMMUNITY_BASE + "/market/listings/" + convert.toString(ensureAppId($appId)) +
         "/" + uri.encode(ensureText($marketHashName, "market hash name"));
 }
@@ -92,7 +92,7 @@ export func marketListingUrl(appId as int, marketHashName as string) {
  * @return {string} the search URL, query form-encoded
  * @throws {Error} kind "steam" when the app id is not positive
  */
-export func marketSearchUrl(appId as int, term as string) {
+export func marketSearchUrl(appId as int, term as string) as string {
     def query as map of string to string init {"appid": convert.toString(ensureAppId($appId))};
     def text as string init strings.trim($term);
     if ($text != "") {
@@ -107,7 +107,7 @@ export func marketSearchUrl(appId as int, term as string) {
  * @param currency {int} one of the `CURRENCY_*` constants
  * @return {string} the ISO code, or "" for an id this deck does not name
  */
-export func currencyCode(currency as int) {
+export func currencyCode(currency as int) as string {
     match ($currency) {
         when 1 { return "USD"; }
         when 2 { return "GBP"; }
@@ -136,7 +136,7 @@ export func currencyCode(currency as int) {
  * @example
  *   steam.parseMoney("1.234,56€");   # 1234.56
  */
-export func parseMoney(text as string) {
+export func parseMoney(text as string) as float {
     def digits as list of string init [];
     def lastSeparator as int init -1;
     for (def ch in strings.chars($text)) {
@@ -173,7 +173,7 @@ export func parseMoney(text as string) {
  * @return {int} the amount in cents, pence, or the like; 0 when the text
  *         holds no usable number or names an amount past `MAX_MONEY_UNITS`
  */
-export func parseMoneyCents(text as string) {
+export func parseMoneyCents(text as string) as int {
     def amount as float init parseMoney($text);
     if ($amount > MAX_MONEY_UNITS or $amount < -MAX_MONEY_UNITS) {
         return 0;
@@ -189,7 +189,7 @@ export func parseMoneyCents(text as string) {
  * @return {int} the count, or 0 when the text holds no digits or names a
  *         number too large to be one
  */
-export func parseCount(text as string) {
+export func parseCount(text as string) as int {
     def digits as list of string init [];
     for (def ch in strings.chars($text)) {
         if ($ch >= "0" and $ch <= "9") {

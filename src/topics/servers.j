@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: LGPL-3.0-only
 # SPDX-FileCopyrightText: Copyright (C) 2026 mplx <mplx@jennifer-lang.dev>
-# pragma-jennifer-version: >=0.28.0
+# pragma-jennifer-version: >=0.29.0
 
 # steam - the IGameServersService interface: game server login tokens.
 # Spliced into steam.j via include - not a standalone module.
@@ -65,7 +65,7 @@ export def struct LoginTokenStatus {
  *       io.printf("%s app %d  %s\n", $s.steamId, $s.appId, $s.memo);
  *   }
  */
-export func gameServerAccounts(c as Client) {
+export func gameServerAccounts(c as Client) as list of GameServerAccount {
     requireKey($c, "listing game server accounts");
     def body as json.Value init apiGet($c, "IGameServersService", "GetAccountList", 1, {});
     def out as list of GameServerAccount init [];
@@ -93,7 +93,7 @@ export func gameServerAccounts(c as Client) {
  * @throws {Error} kind "steam" without a key, on an unparseable id, or on
  *                 a broken reply
  */
-export func gameServerInfo(c as Client, steamId as string) {
+export func gameServerInfo(c as Client, steamId as string) as GameServerInfo {
     requireKey($c, "reading a game server account");
     def params as map of string to string init {"steamid": normalizeSteamId($steamId)};
     def body as json.Value init apiGet(
@@ -118,7 +118,7 @@ export func gameServerInfo(c as Client, steamId as string) {
  * @throws {Error} kind "steam" without a key, on a blank token, or on a
  *                 broken reply
  */
-export func queryLoginToken(c as Client, loginToken as string) {
+export func queryLoginToken(c as Client, loginToken as string) as LoginTokenStatus {
     requireKey($c, "checking a login token");
     def params as map of string to string init {
         "login_token": ensureText($loginToken, "login token")
@@ -137,6 +137,6 @@ export func queryLoginToken(c as Client, loginToken as string) {
  * @param account {GameServerAccount} the account
  * @return {bool} true when it is neither deleted nor expired
  */
-export func isUsableServerAccount(account as GameServerAccount) {
+export func isUsableServerAccount(account as GameServerAccount) as bool {
     return not $account.deleted and not $account.expired;
 }

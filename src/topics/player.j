@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: LGPL-3.0-only
 # SPDX-FileCopyrightText: Copyright (C) 2026 mplx <mplx@jennifer-lang.dev>
-# pragma-jennifer-version: >=0.28.0
+# pragma-jennifer-version: >=0.29.0
 
 # steam - the IPlayerService interface: library, playtime, level, badges.
 # Spliced into steam.j via include - not a standalone module.
@@ -109,7 +109,7 @@ export func ownedGames(
     c as Client,
     steamId as string,
     includeAppInfo as bool,
-    includeFreeGames as bool) {
+    includeFreeGames as bool) as list of OwnedGame {
     requireKey($c, "reading a game library");
     def params as map of string to string init {
         "steamid": normalizeSteamId($steamId),
@@ -129,7 +129,7 @@ export func ownedGames(
  * @return {int} the number of games, 0 when the library is private
  * @throws {Error} kind "steam" as `ownedGames` does
  */
-export func ownedGameCount(c as Client, steamId as string) {
+export func ownedGameCount(c as Client, steamId as string) as int {
     requireKey($c, "counting a game library");
     def params as map of string to string init {
         "steamid": normalizeSteamId($steamId),
@@ -150,7 +150,7 @@ export func ownedGameCount(c as Client, steamId as string) {
  * @throws {Error} kind "steam" without a key, on an unparseable id, on a
  *                 non-positive count, or on a broken reply
  */
-export func recentlyPlayedGames(c as Client, steamId as string, count as int) {
+export func recentlyPlayedGames(c as Client, steamId as string, count as int) as list of OwnedGame {
     requireKey($c, "reading recent playtime");
     def params as map of string to string init {
         "steamid": normalizeSteamId($steamId),
@@ -169,7 +169,7 @@ export func recentlyPlayedGames(c as Client, steamId as string, count as int) {
  * @throws {Error} kind "steam" without a key, on an unparseable id, or on
  *                 a broken reply
  */
-export func steamLevel(c as Client, steamId as string) {
+export func steamLevel(c as Client, steamId as string) as int {
     requireKey($c, "reading a Steam level");
     def params as map of string to string init {"steamid": normalizeSteamId($steamId)};
     def body as json.Value init apiGet($c, "IPlayerService", "GetSteamLevel", 1, $params);
@@ -185,7 +185,7 @@ export func steamLevel(c as Client, steamId as string) {
  * @throws {Error} kind "steam" without a key, on an unparseable id, or on
  *                 a broken reply
  */
-export func badges(c as Client, steamId as string) {
+export func badges(c as Client, steamId as string) as BadgeCollection {
     requireKey($c, "reading badges");
     def params as map of string to string init {"steamid": normalizeSteamId($steamId)};
     def body as json.Value init apiGet($c, "IPlayerService", "GetBadges", 1, $params);
@@ -202,7 +202,7 @@ export func badges(c as Client, steamId as string) {
  * @throws {Error} kind "steam" without a key, on a non-positive badge id,
  *                 or on a broken reply
  */
-export func badgeProgress(c as Client, steamId as string, badgeId as int) {
+export func badgeProgress(c as Client, steamId as string, badgeId as int) as list of BadgeQuest {
     requireKey($c, "reading badge progress");
     if ($badgeId <= 0) {
         raiseError("the badge id must be positive, got " + convert.toString($badgeId));
@@ -239,7 +239,7 @@ export func badgeProgress(c as Client, steamId as string, badgeId as int) {
  * @throws {Error} kind "steam" without a key, on a bad app id, or on a
  *                 broken reply
  */
-export func sharedGameLender(c as Client, steamId as string, appId as int) {
+export func sharedGameLender(c as Client, steamId as string, appId as int) as string {
     requireKey($c, "checking Family Sharing");
     def params as map of string to string init {
         "steamid": normalizeSteamId($steamId),
@@ -259,7 +259,7 @@ export func sharedGameLender(c as Client, steamId as string, appId as int) {
  * @param minutes {int} a playtime in minutes
  * @return {float} the same span in hours, rounded to one decimal
  */
-export func playtimeHours(minutes as int) {
+export func playtimeHours(minutes as int) as float {
     return math.round(convert.toFloat($minutes) / 6.0) / 10.0;
 }
 
@@ -269,7 +269,7 @@ export func playtimeHours(minutes as int) {
  * @param games {list of OwnedGame} the games to add up
  * @return {int} the summed minutes
  */
-export func totalPlaytime(games as list of OwnedGame) {
+export func totalPlaytime(games as list of OwnedGame) as int {
     def total as int init 0;
     for (def g in $games) {
         $total = $total + $g.playtimeForever;
@@ -289,7 +289,7 @@ export func totalPlaytime(games as list of OwnedGame) {
  *       io.printf("%s|pad=40 %f|prec=1 h\n", $g.name, steam.playtimeHours($g.playtimeForever));
  *   }
  */
-export func mostPlayed(games as list of OwnedGame, count as int) {
+export func mostPlayed(games as list of OwnedGame, count as int) as list of OwnedGame {
     ensureCount($count, "games");
     def ranked as list of OwnedGame init lists.reverse(lists.sortBy($games, playtimeKey));
     if (len($ranked) <= $count) {
@@ -304,7 +304,7 @@ export func mostPlayed(games as list of OwnedGame, count as int) {
  * @param games {list of OwnedGame} the library
  * @return {list of OwnedGame} the games with zero lifetime playtime
  */
-export func unplayed(games as list of OwnedGame) {
+export func unplayed(games as list of OwnedGame) as list of OwnedGame {
     return lists.filter($games, isUnplayed);
 }
 
@@ -316,7 +316,7 @@ export func unplayed(games as list of OwnedGame) {
  * @return {string} the icon URL, or "" when the game has no icon
  * @throws {Error} kind "steam" when the app id is not positive
  */
-export func gameIconUrl(appId as int, iconHash as string) {
+export func gameIconUrl(appId as int, iconHash as string) as string {
     ensureAppId($appId);
     def hash as string init strings.trim($iconHash);
     if ($hash == "") {

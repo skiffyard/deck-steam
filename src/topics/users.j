@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: LGPL-3.0-only
 # SPDX-FileCopyrightText: Copyright (C) 2026 mplx <mplx@jennifer-lang.dev>
-# pragma-jennifer-version: >=0.28.0
+# pragma-jennifer-version: >=0.29.0
 
 # steam - the ISteamUser interface: profiles, friends, bans, vanity names.
 # Spliced into steam.j via include - not a standalone module.
@@ -170,7 +170,7 @@ export def struct PlayerBan {
  *   def ps as list of steam.PlayerSummary init
  *       steam.playerSummaries($c, ["76561197960287930", "STEAM_1:1:11101"]);
  */
-export func playerSummaries(c as Client, steamIds as list of string) {
+export func playerSummaries(c as Client, steamIds as list of string) as list of PlayerSummary {
     requireKey($c, "reading player summaries");
     def params as map of string to string init {"steamids": joinSteamIds($steamIds, SUMMARY_BATCH)};
     def body as json.Value init apiGet($c, "ISteamUser", "GetPlayerSummaries", 2, $params);
@@ -192,7 +192,7 @@ export func playerSummaries(c as Client, steamIds as list of string) {
  * @example
  *   def p as steam.PlayerSummary init steam.playerSummary($c, "76561197960287930");
  */
-export func playerSummary(c as Client, steamId as string) {
+export func playerSummary(c as Client, steamId as string) as PlayerSummary {
     def found as list of PlayerSummary init playerSummaries($c, [$steamId]);
     if (len($found) == 0) {
         raiseError("Steam knows no account " + normalizeSteamId($steamId));
@@ -211,7 +211,7 @@ export func playerSummary(c as Client, steamId as string) {
  * @throws {Error} kind "steam" without a key, on an unparseable id, or on
  *                 a broken reply
  */
-export func friendList(c as Client, steamId as string) {
+export func friendList(c as Client, steamId as string) as list of Friend {
     requireKey($c, "reading a friend list");
     def params as map of string to string init {
         "steamid": normalizeSteamId($steamId),
@@ -234,7 +234,7 @@ export func friendList(c as Client, steamId as string) {
  * @throws {Error} kind "steam" without a key, on a bad batch, or on a
  *                 broken reply
  */
-export func playerBans(c as Client, steamIds as list of string) {
+export func playerBans(c as Client, steamIds as list of string) as list of PlayerBan {
     requireKey($c, "reading ban records");
     def params as map of string to string init {"steamids": joinSteamIds($steamIds, SUMMARY_BATCH)};
     def body as json.Value init apiGet($c, "ISteamUser", "GetPlayerBans", 1, $params);
@@ -254,7 +254,7 @@ export func playerBans(c as Client, steamIds as list of string) {
  * @throws {Error} kind "steam" when the account is unknown, or as
  *                 `playerBans` does
  */
-export func playerBan(c as Client, steamId as string) {
+export func playerBan(c as Client, steamId as string) as PlayerBan {
     def found as list of PlayerBan init playerBans($c, [$steamId]);
     if (len($found) == 0) {
         raiseError("Steam has no ban record for " + normalizeSteamId($steamId));
@@ -274,7 +274,7 @@ export func playerBan(c as Client, steamId as string) {
  * @example
  *   def id as string init steam.resolveVanityUrl($c, "gabelogannewell");
  */
-export func resolveVanityUrl(c as Client, vanity as string) {
+export func resolveVanityUrl(c as Client, vanity as string) as string {
     requireKey($c, "resolving a vanity URL");
     def params as map of string to string init {"vanityurl": ensureText($vanity, "vanity name")};
     def body as json.Value init apiGet($c, "ISteamUser", "ResolveVanityURL", 1, $params);
@@ -298,7 +298,7 @@ export func resolveVanityUrl(c as Client, vanity as string) {
  * @example
  *   def id as string init steam.resolveAccount($c, "gabelogannewell");
  */
-export func resolveAccount(c as Client, text as string) {
+export func resolveAccount(c as Client, text as string) as string {
     def raw as string init ensureText($text, "account");
     if (looksLikeSteamId($raw)) {
         return normalizeSteamId($raw);
@@ -319,7 +319,7 @@ export func resolveAccount(c as Client, text as string) {
  * @throws {Error} kind "steam" without a key, on an unparseable id, or on
  *                 a broken reply
  */
-export func userGroups(c as Client, steamId as string) {
+export func userGroups(c as Client, steamId as string) as list of string {
     requireKey($c, "reading group membership");
     def params as map of string to string init {"steamid": normalizeSteamId($steamId)};
     def body as json.Value init apiGet($c, "ISteamUser", "GetUserGroupList", 1, $params);
@@ -337,7 +337,7 @@ export func userGroups(c as Client, steamId as string) {
  * @return {string} e.g. "online", or "unknown" for a value Steam has not
  *         documented
  */
-export func personaStateName(state as int) {
+export func personaStateName(state as int) as string {
     match ($state) {
         when 0 { return "offline"; }
         when 1 { return "online"; }
@@ -356,7 +356,7 @@ export func personaStateName(state as int) {
  * @param visibility {int} one of the `VISIBILITY_*` constants
  * @return {string} e.g. "public", or "unknown" for anything else
  */
-export func visibilityName(visibility as int) {
+export func visibilityName(visibility as int) as string {
     match ($visibility) {
         when 1 { return "private"; }
         when 2 { return "friends only"; }
@@ -372,7 +372,7 @@ export func visibilityName(visibility as int) {
  * @param player {PlayerSummary} the profile
  * @return {bool} true when the profile is public
  */
-export func isPublic(player as PlayerSummary) {
+export func isPublic(player as PlayerSummary) as bool {
     return $player.communityVisibilityState == VISIBILITY_PUBLIC;
 }
 
@@ -382,7 +382,7 @@ export func isPublic(player as PlayerSummary) {
  * @param player {PlayerSummary} the profile
  * @return {bool} true for anything but offline
  */
-export func isOnline(player as PlayerSummary) {
+export func isOnline(player as PlayerSummary) as bool {
     return $player.personaState != PERSONA_OFFLINE;
 }
 
@@ -392,7 +392,7 @@ export func isOnline(player as PlayerSummary) {
  * @param player {PlayerSummary} the profile
  * @return {bool} true when `gameId` is neither "" nor "0"
  */
-export func isInGame(player as PlayerSummary) {
+export func isInGame(player as PlayerSummary) as bool {
     return $player.gameId != "" and $player.gameId != "0";
 }
 

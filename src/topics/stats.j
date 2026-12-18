@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: LGPL-3.0-only
 # SPDX-FileCopyrightText: Copyright (C) 2026 mplx <mplx@jennifer-lang.dev>
-# pragma-jennifer-version: >=0.28.0
+# pragma-jennifer-version: >=0.29.0
 
 # steam - the ISteamUserStats interface: achievements, stats, player counts.
 # Spliced into steam.j via include - not a standalone module.
@@ -128,7 +128,7 @@ export def struct GameSchema {
  *       steam.playerAchievements($c, "76561197960287930", 440);
  *   io.printf("%f|prec=0%% done\n", steam.completionPercent($a.achievements));
  */
-export func playerAchievements(c as Client, steamId as string, appId as int) {
+export func playerAchievements(c as Client, steamId as string, appId as int) as PlayerAchievements {
     requireKey($c, "reading achievements");
     def params as map of string to string init {
         "steamid": normalizeSteamId($steamId),
@@ -171,7 +171,7 @@ export func playerAchievements(c as Client, steamId as string, appId as int) {
  * @throws {Error} kind "steam" without a key, on a bad app id, or on a
  *                 broken reply
  */
-export func userStats(c as Client, steamId as string, appId as int) {
+export func userStats(c as Client, steamId as string, appId as int) as list of StatValue {
     requireKey($c, "reading game statistics");
     def params as map of string to string init {
         "steamid": normalizeSteamId($steamId),
@@ -194,7 +194,7 @@ export func userStats(c as Client, steamId as string, appId as int) {
  * @return {list of AchievementRarity} the achievements, rarest last
  * @throws {Error} kind "steam" on a bad app id or a broken reply
  */
-export func globalAchievementRarity(c as Client, appId as int) {
+export func globalAchievementRarity(c as Client, appId as int) as list of AchievementRarity {
     def params as map of string to string init {"gameid": convert.toString(ensureAppId($appId))};
     def body as json.Value init apiGet(
         $c,
@@ -224,7 +224,7 @@ export func globalAchievementRarity(c as Client, appId as int) {
  * @example
  *   io.printf("%d in game\n", steam.currentPlayers($c, 730));
  */
-export func currentPlayers(c as Client, appId as int) {
+export func currentPlayers(c as Client, appId as int) as int {
     def params as map of string to string init {"appid": convert.toString(ensureAppId($appId))};
     def body as json.Value init apiGet(
         $c,
@@ -247,7 +247,7 @@ export func currentPlayers(c as Client, appId as int) {
  * @throws {Error} kind "steam" without a key, on a bad app id, or on a
  *                 broken reply
  */
-export func gameSchema(c as Client, appId as int) {
+export func gameSchema(c as Client, appId as int) as GameSchema {
     requireKey($c, "reading a game schema");
     def params as map of string to string init {
         "appid": convert.toString(ensureAppId($appId)),
@@ -263,7 +263,7 @@ export func gameSchema(c as Client, appId as int) {
  * @param achievements {list of Achievement} the record to count
  * @return {int} the number unlocked
  */
-export func unlockedCount(achievements as list of Achievement) {
+export func unlockedCount(achievements as list of Achievement) as int {
     def done as int init 0;
     for (def a in $achievements) {
         if ($a.achieved) {
@@ -279,7 +279,7 @@ export func unlockedCount(achievements as list of Achievement) {
  * @param achievements {list of Achievement} the record to measure
  * @return {float} 0.0 to 100.0; 0.0 for a game with no achievements
  */
-export func completionPercent(achievements as list of Achievement) {
+export func completionPercent(achievements as list of Achievement) as float {
     if (len($achievements) == 0) {
         return 0.0;
     }
@@ -293,7 +293,7 @@ export func completionPercent(achievements as list of Achievement) {
  * @param achievements {list of Achievement} the record to filter
  * @return {list of Achievement} the ones not yet earned
  */
-export func lockedAchievements(achievements as list of Achievement) {
+export func lockedAchievements(achievements as list of Achievement) as list of Achievement {
     return lists.filter($achievements, isLocked);
 }
 
@@ -305,7 +305,9 @@ export func lockedAchievements(achievements as list of Achievement) {
  * @return {list of AchievementRarity} the rarest, ascending by percentage
  * @throws {Error} kind "steam" when `count` is not positive
  */
-export func rarest(rarities as list of AchievementRarity, count as int) {
+export func rarest(
+    rarities as list of AchievementRarity,
+    count as int) as list of AchievementRarity {
     ensureCount($count, "achievements");
     def ranked as list of AchievementRarity init lists.sortBy($rarities, rarityKey);
     if (len($ranked) <= $count) {

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: LGPL-3.0-only
 # SPDX-FileCopyrightText: Copyright (C) 2026 mplx <mplx@jennifer-lang.dev>
-# pragma-jennifer-version: >=0.28.0
+# pragma-jennifer-version: >=0.29.0
 
 # steam - the storefront API on store.steampowered.com: prices and metadata.
 # Spliced into steam.j via include - not a standalone module.
@@ -226,7 +226,7 @@ def struct StoreRecord {
  *   def d as steam.AppDetails init steam.appDetails($c, 620);
  *   io.printf("%s - %s\n", $d.name, $d.price.finalFormatted);
  */
-export func appDetails(c as Client, appId as int) {
+export func appDetails(c as Client, appId as int) as AppDetails {
     ensureAppId($appId);
     def record as StoreRecord init fetchAppRecord($c, $appId);
     if (not $record.found) {
@@ -248,7 +248,7 @@ export func appDetails(c as Client, appId as int) {
  * @throws {Error} kind "steam" on a non-positive app id - checked for every
  *                 id before the first request - or on a broken reply
  */
-export func appDetailsMany(c as Client, appIds as list of int) {
+export func appDetailsMany(c as Client, appIds as list of int) as list of AppDetails {
     for (def id in $appIds) {
         ensureAppId($id);
     }
@@ -280,7 +280,7 @@ export func appDetailsMany(c as Client, appIds as list of int) {
  *       io.printf("%d %s\n", $p.appId, $p.price.finalFormatted);
  *   }
  */
-export func appPrices(c as Client, appIds as list of int) {
+export func appPrices(c as Client, appIds as list of int) as list of AppPrice {
     if (len($appIds) == 0) {
         raiseError("at least one app id is required");
     }
@@ -303,7 +303,7 @@ export func appPrices(c as Client, appIds as list of int) {
  * @throws {Error} kind "steam" on a non-positive id, when the storefront
  *                 has no record, or on a broken reply
  */
-export func packageDetails(c as Client, packageId as int) {
+export func packageDetails(c as Client, packageId as int) as PackageDetails {
     if ($packageId <= 0) {
         raiseError("the package id must be positive, got " + convert.toString($packageId));
     }
@@ -326,7 +326,7 @@ export func packageDetails(c as Client, packageId as int) {
  * @return {FeaturedLists} the front page's four lists
  * @throws {Error} kind "steam" on a broken reply
  */
-export func featured(c as Client) {
+export func featured(c as Client) as FeaturedLists {
     def body as json.Value init storeGet(
         $c,
         FEATURED_PATH,
@@ -346,7 +346,7 @@ export func featured(c as Client) {
  * @return {bool} true when `discountPercent` is positive and `final` is below
  *         `initial`
  */
-export func isDiscounted(price as Price) {
+export func isDiscounted(price as Price) as bool {
     return $price.discountPercent > 0 and $price.initial > $price.final;
 }
 
@@ -356,7 +356,7 @@ export func isDiscounted(price as Price) {
  * @param price {Price} the price to inspect
  * @return {int} the saving, 0 at full price
  */
-export func savings(price as Price) {
+export func savings(price as Price) as int {
     if (not isDiscounted($price)) {
         return 0;
     }
@@ -371,7 +371,7 @@ export func savings(price as Price) {
  * @param minorUnits {int} an amount in cents, pence, or the like
  * @return {float} the same amount in whole units
  */
-export func majorUnits(minorUnits as int) {
+export func majorUnits(minorUnits as int) as float {
     return convert.toFloat($minorUnits) / 100.0;
 }
 
@@ -381,7 +381,7 @@ export func majorUnits(minorUnits as int) {
  * @param price {Price} the price to describe
  * @return {string} e.g. "-66%", or "" at full price
  */
-export func discountLabel(price as Price) {
+export func discountLabel(price as Price) as string {
     if (not isDiscounted($price)) {
         return "";
     }

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: LGPL-3.0-only
 # SPDX-FileCopyrightText: Copyright (C) 2026 mplx <mplx@jennifer-lang.dev>
-# pragma-jennifer-version: >=0.28.0
+# pragma-jennifer-version: >=0.29.0
 
 # steam - the ISteamNews interface, plus markup-to-text for its bodies.
 # Spliced into steam.j via include - not a standalone module.
@@ -144,7 +144,11 @@ export def struct NewsItem {
  *       io.printf("%s\n  %s\n", $n.title, steam.plainText($n.contents));
  *   }
  */
-export func newsForApp(c as Client, appId as int, count as int, maxLength as int) {
+export func newsForApp(
+    c as Client,
+    appId as int,
+    count as int,
+    maxLength as int) as list of NewsItem {
     return newsForAppFeeds($c, $appId, $count, $maxLength, "");
 }
 
@@ -169,7 +173,7 @@ export func newsForAppFeeds(
     appId as int,
     count as int,
     maxLength as int,
-    feeds as string) {
+    feeds as string) as list of NewsItem {
     if ($maxLength < 0) {
         raiseError("the maximum body length must not be negative");
     }
@@ -207,7 +211,7 @@ export func newsForAppFeeds(
  *   steam.plainText("[b]Update[/b]<br>Fixed <i>everything</i>.");
  *   # "Update Fixed everything."
  */
-export func plainText(markup as string) {
+export func plainText(markup as string) as string {
     def runes as list of string init strings.chars($markup);
     def parts as list of string init [];
     def i as int init 0;
@@ -248,7 +252,7 @@ export func plainText(markup as string) {
  * @example
  *   steam.summarize(steam.plainText($item.contents), 72);
  */
-export func summarize(text as string, maxChars as int) {
+export func summarize(text as string, maxChars as int) as string {
     ensureCount($maxChars, "characters");
     def clean as string init collapseSpaces($text);
     if (len($clean) <= $maxChars) {

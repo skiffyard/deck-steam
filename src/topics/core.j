@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: LGPL-3.0-only
 # SPDX-FileCopyrightText: Copyright (C) 2026 mplx <mplx@jennifer-lang.dev>
-# pragma-jennifer-version: >=0.28.0
+# pragma-jennifer-version: >=0.29.0
 
 # steam - client, request plumbing, shared validation and JSON readers.
 # Spliced into steam.j via include - not a standalone module.
@@ -137,7 +137,7 @@ export def struct Client {
  * @example
  *   def c as steam.Client init steam.client("YOUR-KEY");
  */
-export func client(apiKey as string) {
+export func client(apiKey as string) as Client {
     return Client{
         key: strings.trim($apiKey),
         language: "english",
@@ -160,7 +160,7 @@ export func client(apiKey as string) {
  * @example
  *   def c as steam.Client init steam.clientFromEnv();
  */
-export func clientFromEnv() {
+export func clientFromEnv() as Client {
     def c as Client init client(os.getEnv("STEAM_API_KEY"));
     def lang as string init strings.trim(os.getEnv("STEAM_LANGUAGE"));
     if ($lang != "") {
@@ -183,7 +183,7 @@ export func clientFromEnv() {
  * @return {Client} the copy
  * @throws {Error} kind "steam" when `language` is blank
  */
-export func withLanguage(c as Client, language as string) {
+export func withLanguage(c as Client, language as string) as Client {
     def value as string init strings.lower(ensureText($language, "language"));
     def next as Client init $c;
     $next.language = $value;
@@ -199,7 +199,7 @@ export func withLanguage(c as Client, language as string) {
  * @return {Client} the copy
  * @throws {Error} kind "steam" when the code is not two letters
  */
-export func withCountry(c as Client, countryCode as string) {
+export func withCountry(c as Client, countryCode as string) as Client {
     def value as string init strings.upper(strings.trim($countryCode));
     if (len($value) != 2) {
         raiseError("the country code must be two letters, got \"" + $value + "\"");
@@ -217,7 +217,7 @@ export func withCountry(c as Client, countryCode as string) {
  * @return {Client} the copy
  * @throws {Error} kind "steam" when the id is not positive
  */
-export func withCurrency(c as Client, currency as int) {
+export func withCurrency(c as Client, currency as int) as Client {
     if ($currency <= 0) {
         raiseError("the currency id must be positive, got " + convert.toString($currency));
     }
@@ -237,7 +237,7 @@ export func withCurrency(c as Client, currency as int) {
  * @return {Client} the copy
  * @throws {Error} kind "steam" when the timeout is negative
  */
-export func withTimeout(c as Client, timeoutMs as int) {
+export func withTimeout(c as Client, timeoutMs as int) as Client {
     if ($timeoutMs < 0) {
         raiseError("the timeout must not be negative");
     }
@@ -255,7 +255,7 @@ export func withTimeout(c as Client, timeoutMs as int) {
  * @return {Client} the copy
  * @throws {Error} kind "steam" when the budget is negative
  */
-export func withRetries(c as Client, retries as int) {
+export func withRetries(c as Client, retries as int) as Client {
     if ($retries < 0) {
         raiseError("the retry budget must not be negative");
     }
@@ -279,7 +279,7 @@ export func withRetries(c as Client, retries as int) {
  * @example
  *   $c = steam.withBackoff(steam.withRetries($c, 4), 3000);
  */
-export func withBackoff(c as Client, backoffMs as int) {
+export func withBackoff(c as Client, backoffMs as int) as Client {
     if ($backoffMs < 0) {
         raiseError("the retry backoff must not be negative");
     }
@@ -299,7 +299,7 @@ export func withBackoff(c as Client, backoffMs as int) {
  * @example
  *   $c = steam.setVerbose($c, true);
  */
-export func setVerbose(c as Client, enabled as bool) {
+export func setVerbose(c as Client, enabled as bool) as Client {
     def next as Client init $c;
     $next.verbose = $enabled;
     return $next;
@@ -311,7 +311,7 @@ export func setVerbose(c as Client, enabled as bool) {
  * @param c {Client} the client to inspect
  * @return {bool} the verbose flag
  */
-export func isVerbose(c as Client) {
+export func isVerbose(c as Client) as bool {
     return $c.verbose;
 }
 
@@ -321,7 +321,7 @@ export func isVerbose(c as Client) {
  * @param c {Client} the client to inspect
  * @return {bool} true when a non-empty key is configured
  */
-export func hasKey(c as Client) {
+export func hasKey(c as Client) as bool {
     return $c.key != "";
 }
 
@@ -346,7 +346,7 @@ export func call(
     service as string,
     method as string,
     version as int,
-    params as map of string to string) {
+    params as map of string to string) as json.Value {
     return apiGet($c, $service, $method, $version, $params);
 }
 
@@ -356,7 +356,8 @@ export func call(
  *
  * @field kind {string} always `"steam"`
  * @field message {string} what went wrong; a refusal names the URL and `HTTP <status>`
- * @field status {int} the HTTP status Steam answered (401, 403, 429, ...); 0 when the failure is not a refused request
+ * @field status {int} the HTTP status Steam answered (401, 403, 429, ...); 0 when the failure is
+ *   not a refused request
  */
 export def struct SteamError {
     kind as string,

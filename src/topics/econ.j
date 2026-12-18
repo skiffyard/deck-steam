@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: LGPL-3.0-only
 # SPDX-FileCopyrightText: Copyright (C) 2026 mplx <mplx@jennifer-lang.dev>
-# pragma-jennifer-version: >=0.28.0
+# pragma-jennifer-version: >=0.29.0
 
 # steam - the IEconService and ISteamEconomy interfaces: trades and items.
 # Spliced into steam.j via include - not a standalone module.
@@ -144,7 +144,7 @@ export def struct AssetPrice {
  * @throws {Error} kind "steam" without a key, on a negative cutoff, or on
  *                 a broken reply
  */
-export func tradeOffersSummary(c as Client, timeCutoff as int) {
+export func tradeOffersSummary(c as Client, timeCutoff as int) as TradeOffersSummary {
     requireKey($c, "reading trade offers");
     if ($timeCutoff < 0) {
         raiseError("the time cutoff must not be negative");
@@ -181,7 +181,11 @@ export func tradeOffersSummary(c as Client, timeCutoff as int) {
  *       io.printf("%s from %s\n", $o.tradeOfferId, $o.otherSteamId);
  *   }
  */
-export func tradeOffers(c as Client, getSent as bool, getReceived as bool, activeOnly as bool) {
+export func tradeOffers(
+    c as Client,
+    getSent as bool,
+    getReceived as bool,
+    activeOnly as bool) as TradeOffers {
     requireKey($c, "reading trade offers");
     if (not $getSent and not $getReceived) {
         raiseError("ask for sent offers, received offers, or both");
@@ -208,7 +212,7 @@ export func tradeOffers(c as Client, getSent as bool, getReceived as bool, activ
  * @throws {Error} kind "steam" without a key, on a non-numeric id, when
  *                 the offer is not the key's to read, or on a broken reply
  */
-export func tradeOffer(c as Client, tradeOfferId as string) {
+export func tradeOffer(c as Client, tradeOfferId as string) as TradeOffer {
     requireKey($c, "reading a trade offer");
     def id as string init strings.trim($tradeOfferId);
     if (not isDigits($id)) {
@@ -232,7 +236,7 @@ export func tradeOffer(c as Client, tradeOfferId as string) {
  * @throws {Error} kind "steam" without a key, on a bad app id, when the
  *                 game has no item store, or on a broken reply
  */
-export func assetPrices(c as Client, appId as int) {
+export func assetPrices(c as Client, appId as int) as list of AssetPrice {
     requireKey($c, "reading asset prices");
     def params as map of string to string init {
         "appid": convert.toString(ensureAppId($appId)),
@@ -256,7 +260,7 @@ export func assetPrices(c as Client, appId as int) {
  * @param state {int} one of the `TRADE_*` constants
  * @return {string} e.g. "active", or "unknown" for anything else
  */
-export func tradeOfferStateName(state as int) {
+export func tradeOfferStateName(state as int) as string {
     match ($state) {
         when 1 { return "invalid"; }
         when 2 { return "active"; }
@@ -279,7 +283,7 @@ export func tradeOfferStateName(state as int) {
  * @param offer {TradeOffer} the offer
  * @return {bool} true while it is active (2) or awaiting confirmation (9)
  */
-export func isPendingOffer(offer as TradeOffer) {
+export func isPendingOffer(offer as TradeOffer) as bool {
     return $offer.state == TRADE_ACTIVE or $offer.state == 9;
 }
 
@@ -289,7 +293,7 @@ export func isPendingOffer(offer as TradeOffer) {
  * @param offer {TradeOffer} the offer
  * @return {bool} true when one side of the offer is empty
  */
-export func isOneSided(offer as TradeOffer) {
+export func isOneSided(offer as TradeOffer) as bool {
     return len($offer.toGive) == 0 or len($offer.toReceive) == 0;
 }
 
