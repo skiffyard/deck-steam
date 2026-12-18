@@ -5,8 +5,9 @@
 [![release](https://img.shields.io/github/v/release/skiffyard/deck-steam)](https://github.com/skiffyard/deck-steam/releases/latest)
 
 A typed client for Valve™'s Steam™ Web API (`ISteamUser`, `IPlayerService`,
-`ISteamUserStats`, `ISteamApps`, `ISteamNews`, `ISteamRemoteStorage`,
-`IEconService`, `IGameServersService`), the storefront on
+`ISteamUserStats`, `ISteamApps`, `IStoreService`, `ISteamNews`,
+`ISteamRemoteStorage`, `IEconService`, `ISteamEconomy`, `IGameServersService`,
+`ISteamWebAPIUtil`), the storefront on
 `store.steampowered.com` and the Community Market on `steamcommunity.com`,
 for [Jennifer](https://jennifer-lang.dev/). Replies come back as structs,
 Steam ids are accepted in all three notations, arguments are checked before
@@ -26,7 +27,7 @@ jvc add @skiffyard/steam
 
 `jvc` vendors `src/` to `vendor/skiffyard/steam/`. To vendor by hand, unpack
 `src/` from the release archive `skiffyard-steam-<version>.tar.gz` there.
-Needs Jennifer 0.28.0 or newer and the default `jennifer` binary
+Needs Jennifer 0.29.0 or newer and the default `jennifer` binary
 (`jennifer-tiny` has no `net`).
 
 ## Example

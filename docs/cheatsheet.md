@@ -865,11 +865,12 @@ try {
 
 ## Requirements
 
-- Jennifer 0.28.0 or newer, the default `jennifer` binary: requests go
+- Jennifer 0.29.0 or newer, the default `jennifer` binary: requests go
   through [`rest`](https://jennifer-lang.dev/modules/rest.html) and
   [`http`](https://jennifer-lang.dev/modules/http.html) to `net`, which
   `jennifer-tiny` stubs out. The pure helpers work on both.
-- Standard library `strings`, `lists`, `convert`, `math`, `json`, `io`, `os`;
+- Standard library `strings`, `lists`, `convert`, `math`, `json`, `io`, `os`,
+  `regex`;
   bundled modules `rest`, `http`, `uri`. No other deck.
 
 Tests run offline: `jennifer test src/steam_test.j`. Anchor a filter to
