@@ -1,7 +1,7 @@
 #!/usr/bin/env -S jennifer run
 # SPDX-License-Identifier: LGPL-3.0-only
 # SPDX-FileCopyrightText: Copyright (C) 2026 mplx <mplx@jennifer-lang.dev>
-# pragma-jennifer-version: >=0.28.0
+# pragma-jennifer-version: >=0.29.0
 
 # apps example - image URLs, version checks, servers, and the app catalogue.
 #
@@ -38,7 +38,7 @@ for (def s in $servers) {
     io.printf("  %s runs app %d (%s)\n", $s.address, $s.appId, $s.gameDir);
 }
 
-# the catalogue needs a key: Valve retired the old keyless GetAppList
+# the catalogue needs a key: Valve's GetAppList has no keyless form
 if (not steam.hasKey($c)) {
     io.printf("\nset STEAM_API_KEY to download the app catalogue\n");
     exit 0;
