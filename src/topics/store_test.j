@@ -221,3 +221,18 @@ func pricesForEmptyList() {
 func packageWithZeroId() {
     packageDetails(client(""), 0);
 }
+
+func testStoreRecordData() {
+    testing.assertEqual(
+        json.asInt(storeData(json.decode('{"7":{"success":true,"data":{"a":1}}}'), "/7"), "/a"),
+        1);
+    for (def bad in ['{"7":{"success":true}}', '{"7":{"success":true,"data":null}}']) {
+        try {
+            storeData(json.decode($bad), "/7");
+            throw Error{kind: "missed", message: $bad};
+        } catch (e) {
+            testing.assertEqual($e.kind, "steam");
+            testing.assertContains($e.message, "without its data");
+        }
+    }
+}

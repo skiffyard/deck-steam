@@ -840,8 +840,9 @@ Messages name the fix or the cause:
 - refusal: `the storefront has no record of app 1 in country US - it may be
   delisted, region-locked, or not an app at all`
 
-A non-2xx GET reads `... failed: rest.getJson: HTTP <status>: <body>`. A
-non-2xx POST names the usual cause: 400 rejected parameters, 401 missing or
+A non-2xx GET reads `... failed: HTTP <status>: <excerpt>`: the first 200
+characters of the body on one line, control characters as `?`, or the usual
+cause when the body is empty or not UTF-8. A non-2xx POST names the usual cause: 400 rejected parameters, 401 missing or
 invalid key, 403 key not allowed to read the profile, 404 no such method or
 object, 429 rate limited, 500/502/503 Steam trouble.
 

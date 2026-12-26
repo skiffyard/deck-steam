@@ -161,3 +161,12 @@ func testMarketPriceFromSurvivesAHostileBody() {
     testing.assertEqual($q.volume, 0);
     testing.assertEqual($q.medianCents, 123);
 }
+
+func testParseMoneyIgnoresADotInTheCurrency() {
+    testing.assertEqual(parseMoney("123,45 руб."), 123.45);
+    testing.assertEqual(parseMoney("Rs. 1,234.50"), 1234.5);
+    testing.assertEqual(parseMoney("1.234,56 Kč."), 1234.56);
+    testing.assertEqual(parseMoneyCents("9,9 руб."), 990);
+    # Swiss style: no digit follows the mark
+    testing.assertEqual(parseMoney("CHF 12.--"), 12.0);
+}

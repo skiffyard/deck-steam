@@ -93,10 +93,11 @@ try {
 ```
 
 Any other transport failure (a malformed reply) names the method and the URL
-without its query string, so the message never carries the key. A non-2xx reply to a GET carries the
-status and body from `rest`; the two POST lookups translate the status
-instead: 401 "the API key is missing or not valid", 403 "the key is valid
-but not allowed to read this profile", 429 "the key is being rate limited".
+without its query string, so the message never carries the key. A non-2xx
+reply to a GET carries the status and the first 200 characters of the body,
+control characters as `?`; the two POST lookups translate the status instead:
+401 "the API key is missing or not valid", 403 "the key is valid but not
+allowed to read this profile", 429 "the key is being rate limited".
 
 ## Calling any method
 

@@ -33,6 +33,7 @@
 use strings;
 use lists;
 use convert;
+use encoding;
 use math;
 use json;
 use io;

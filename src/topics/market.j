@@ -127,7 +127,8 @@ export func currencyCode(currency as int) as string {
  * Read a locale-formatted money string (`"$1,234.56"`, `"1.234,56€"`,
  * `"CDN$ 4.56"`) as a number. The last `.` or `,` is the decimal mark when
  * one or two digits follow it, and a thousands separator otherwise, so
- * `"12.345"` is 12345.0 and `"12.34"` is 12.34. Other characters, including
+ * `"12.345"` is 12345.0 and `"12.34"` is 12.34. A mark with no digit right
+ * after it, as in `"123,45 руб."`, does not count. Other characters, including
  * a minus sign, are ignored. Text without digits, or a digit run too long
  * to parse, reads as 0.0 rather than throwing.
  *
@@ -139,12 +140,15 @@ export func currencyCode(currency as int) as string {
 export func parseMoney(text as string) as float {
     def digits as list of string init [];
     def lastSeparator as int init -1;
+    def previous as string init "";
     for (def ch in strings.chars($text)) {
         if ($ch >= "0" and $ch <= "9") {
+            if ($previous == "." or $previous == ",") {
+                $lastSeparator = len($digits);
+            }
             $digits[] = $ch;
-        } elseif ($ch == "." or $ch == ",") {
-            $lastSeparator = len($digits);
         }
+        $previous = $ch;
     }
     if (len($digits) == 0) {
         return 0.0;

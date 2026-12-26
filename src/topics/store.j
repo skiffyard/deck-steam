@@ -316,7 +316,7 @@ export func packageDetails(c as Client, packageId as int) as PackageDetails {
         raiseError("the storefront has no record of package " +
             convert.toString($packageId) + " in country " + $c.countryCode);
     }
-    return packageDetailsFrom(json.get($body, $slot + "/data"), $packageId);
+    return packageDetailsFrom(storeData($body, $slot), $packageId);
 }
 
 /**
@@ -389,6 +389,23 @@ export func discountLabel(price as Price) as string {
 }
 
 /**
+ * The data of a storefront record that reports success.
+ *
+ * @param body {json.Value} the decoded reply
+ * @param slot {string} a JSON Pointer to the record
+ * @return {json.Value} the data
+ * @throws {Error} kind "steam" when the record has none
+ * @internal
+ */
+func storeData(body as json.Value, slot as string) {
+    def kind as string init json.typeOf($body, $slot + "/data");
+    if ($kind == "missing" or $kind == "null") {
+        raiseError("the storefront answered " + $slot[1..] + " without its data");
+    }
+    return json.get($body, $slot + "/data");
+}
+
+/**
  * Ask the storefront for one app and report whether it had a record.
  *
  * @param c {Client} an API client
@@ -406,7 +423,7 @@ func fetchAppRecord(c as Client, appId as int) {
     if (not nodeBool($body, $slot + "/success")) {
         return StoreRecord{found: false, data: json.map()};
     }
-    return StoreRecord{found: true, data: json.get($body, $slot + "/data")};
+    return StoreRecord{found: true, data: storeData($body, $slot)};
 }
 
 /**

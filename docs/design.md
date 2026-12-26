@@ -66,7 +66,8 @@ no Steam login session.
 
 Every failure of kind `"steam"` is a `SteamError` with `status`, the HTTP
 status of a refused request (429 when the key is rate limited), 0
-otherwise. Validation messages name the fix; a non-2xx POST names the usual
+otherwise. Validation messages name the fix. A non-2xx GET quotes at most 200
+characters of the body, cleaned to one line; a non-2xx POST names the usual
 cause per status (a missing key, a private profile, rate limiting).
 
 Generic kinds:
@@ -102,9 +103,9 @@ Generic kinds:
 - No overlay touches the network. Network verbs are tested up to the
   argument check that fails before the request (a keyless client, a bad
   id), and every reply fold is tested against inline JSON fixtures shaped
-  like Steam's answers. About 189 tests.
-- Transport failures are tested against a closed loopback port through the
-  request helpers.
+  like Steam's answers. About 196 tests.
+- Transport failures and refusals are tested against a closed loopback port
+  and canned loopback answers through the request helpers.
 - The examples need live endpoints and usually a key, so the gate only
   parses and lints them; they are read-only.
 
@@ -123,8 +124,7 @@ shows up only when someone runs the examples. `featured`, `serverInfo` and
 
 - The bundled `rest`, `http` and `uri` modules, with `http`'s body cap
   (`maxBytes`).
-- Thrown error structs and lint's L104 for `SteamError`, and `rest`'s
-  `HttpError` status.
+- Thrown error structs and lint's L104 for `SteamError`.
 - `net.NetError` and the `"net"` kind (`jennifer`'s M28.65, transport
   errors have their own kind).
 - Floor `>=0.29.0`, for the declared return types of the exported

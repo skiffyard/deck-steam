@@ -215,3 +215,10 @@ func zeroNewsAppId() {
 func zeroNewsCount() {
     newsForAppFeeds(client(""), 440, 0, 0, FEED_ANNOUNCEMENTS);
 }
+
+func testClanImageInsideTags() {
+    testing.assertEqual(
+        plainText('[img]{STEAM_CLAN_IMAGE}/1/a.png[/img]Hello world'),
+        "Hello world");
+    testing.assertEqual(plainText('<b>{STEAM_CLAN_IMAGE}/1/a.png</b>Hello world'), "Hello world");
+}

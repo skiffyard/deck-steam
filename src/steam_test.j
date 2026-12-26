@@ -14,7 +14,6 @@ use task;
 use testing;
 use maps;
 use strings;
-use encoding;
 
 include "topics/core_test.j";
 include "topics/steamid_test.j";

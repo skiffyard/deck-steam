@@ -25,6 +25,13 @@ export def const COMMUNITY_BASE as string init "https://steamcommunity.com";
  */
 export def const MEDIA_BASE as string init "https://cdn.akamai.steamstatic.com";
 
+# Characters a message must not carry: control, bidirectional, invisible.
+def const UNSHOWN as string init '[\x00-\x1f\x7f-\x9f\x{061c}\x{200b}-\x{200f}\x{2028}-\x{202e}' +
+    '\x{2060}-\x{2069}\x{feff}]';
+
+# How much of a refusal's body its message quotes.
+def const EXCERPT_SHOWN as int init 200;
+
 /**
  * Per-request idle timeout a fresh client starts with, in milliseconds.
  */
@@ -201,7 +208,7 @@ export func withLanguage(c as Client, language as string) as Client {
  */
 export func withCountry(c as Client, countryCode as string) as Client {
     def value as string init strings.upper(strings.trim($countryCode));
-    if (len($value) != 2) {
+    if (not regex.matches('^[A-Z]{2}$', $value)) {
         raiseError("the country code must be two letters, got \"" + $value + "\"");
     }
     def next as Client init $c;
@@ -389,22 +396,21 @@ func raiseStatus(message as string, status as int) {
 }
 
 /**
- * Rethrow a transport error as the deck's own: a `rest` refusal keeps its
- * status, a reached cap stays kind "limit" with the request in front of its
- * message. The other generic kinds (`isGeneric`) never get here: the request
- * helpers pass them on unchanged.
+ * Rethrow a transport error as the deck's own, status 0; a reached cap stays
+ * kind "limit" with the request in front of its message. The other
+ * generic kinds (`isGeneric`) never get here: the request helpers pass them
+ * on unchanged.
  *
  * @param what {string} the request, for the message
  * @param kind {string} the caught error's kind
  * @param message {string} the caught error's message
- * @param status {int} the HTTP status of a `rest.HttpError`, else 0
  * @internal
  */
-func rethrown(what as string, kind as string, message as string, status as int) {
+func rethrown(what as string, kind as string, message as string) {
     if ($kind == "limit") {
         throw Error{kind: "limit", message: $what + " failed: " + $message};
     }
-    raiseStatus($what + " failed: " + $message, $status);
+    raiseError($what + " failed: " + $message);
 }
 
 /**
@@ -628,6 +634,59 @@ func communityGet(c as Client, path as string, params as map of string to string
 }
 
 /**
+ * Send a request and read the reply as text. The body of a refusal that is
+ * not UTF-8 reads as "", so its status is not lost.
+ *
+ * @param r {rest.Client} the configured REST client
+ * @param method {string} the HTTP method
+ * @param path {string} the request path, with its query string
+ * @param headers {map of string to string} request headers
+ * @param body {string} the request body, "" for none
+ * @return {rest.Response} the reply, whatever its status
+ * @throws {Error} kind "steam" for a 2xx reply that is not UTF-8; else as `http.sendBytes`
+ * @internal
+ */
+func exchange(
+    r as rest.Client,
+    method as string,
+    path as string,
+    headers as map of string to string,
+    body as string) {
+    def reply as http.BytesResponse init http.sendBytes(
+        $method,
+        $r.baseUrl + $path,
+        $headers,
+        encoding.encode("utf-8", $body),
+        $r.options);
+    def content as string init "";
+    try {
+        $content = encoding.decode("utf-8", $reply.body);
+    } catch (e) {
+        if ($reply.status >= 200 and $reply.status < 300) {
+            raiseError("the reply is not UTF-8");
+        }
+    }
+    return rest.Response{status: $reply.status, headers: $reply.headers, body: $content};
+}
+
+/**
+ * A refusal's body as one line of a message: whitespace runs as one space,
+ * control and bidirectional characters as `?`, at most `EXCERPT_SHOWN`
+ * characters.
+ *
+ * @param body {string} the body
+ * @return {string} the excerpt, "" for a blank body
+ * @internal
+ */
+func excerpt(body as string) {
+    def text as string init collapseSpaces($body);
+    if (len($text) > EXCERPT_SHOWN) {
+        $text = $text[..EXCERPT_SHOWN] + "...";
+    }
+    return regex.replace(UNSHOWN, $text, "?");
+}
+
+/**
  * Run a GET, translating any transport error into the deck's own, except the
  * generic kinds: "net", "timeout", "closed" and "cancelled" go on unchanged,
  * "limit" keeps its kind.
@@ -637,24 +696,35 @@ func communityGet(c as Client, path as string, params as map of string to string
  * @param params {map of string to string} query parameters
  * @param url {string} the full URL, for the error message
  * @return {json.Value} the decoded body
- * @throws {Error} kind "steam" wrapping whatever went wrong
+ * @throws {Error} kind "steam" on a non-2xx status, with an excerpt of the body, or wrapping whatever went wrong
  * @internal
  */
 func getJson(r as rest.Client, path as string, params as map of string to string, url as string) {
+    def query as string init "";
+    if (len($params) > 0) {
+        $query = "?" + uri.buildQuery($params);
+    }
+    def reply as rest.Response;
     try {
-        return rest.getJson($r, $path, $params);
+        $reply = exchange($r, "GET", $path + $query, {}, "");
+        if ($reply.status >= 200 and $reply.status < 300) {
+            return json.decode($reply.body);
+        }
     } catch (e) {
         # a transport failure, a deadline, a closed connection or a
         # cancellation goes on as it is; a cap keeps its kind in rethrown
         if (isGeneric($e.kind) and $e.kind != "limit") {
             throw $e;
         }
-        def status as int init 0;
-        if ($e.kind == "rest") {
-            $status = $e.status;
-        }
-        rethrown("GET " + $url, $e.kind, $e.message, $status);
+        rethrown("GET " + $url, $e.kind, $e.message);
     }
+    def said as string init excerpt($reply.body);
+    if ($said == "") {
+        $said = statusHint($reply.status);
+    }
+    raiseStatus(
+        "GET " + $url + " failed: HTTP " + convert.toString($reply.status) + ": " + $said,
+        $reply.status);
 }
 
 /**
@@ -672,18 +742,19 @@ func getJson(r as rest.Client, path as string, params as map of string to string
  */
 func postForm(r as rest.Client, path as string, body as string, url as string) {
     try {
-        return rest.post($r, $path, "application/x-www-form-urlencoded", $body);
+        return exchange(
+            $r,
+            "POST",
+            $path,
+            {"Content-Type": "application/x-www-form-urlencoded"},
+            $body);
     } catch (e) {
         # a transport failure, a deadline, a closed connection or a
         # cancellation goes on as it is; a cap keeps its kind in rethrown
         if (isGeneric($e.kind) and $e.kind != "limit") {
             throw $e;
         }
-        def status as int init 0;
-        if ($e.kind == "rest") {
-            $status = $e.status;
-        }
-        rethrown("POST " + $url, $e.kind, $e.message, $status);
+        rethrown("POST " + $url, $e.kind, $e.message);
     }
 }
 
@@ -878,7 +949,8 @@ func joinSteamIds(steamIds as list of string, limit as int) {
 
 /**
  * Read a string out of a JSON document, defaulting to "". Steam sends ids
- * as numbers or strings, so a number or bool is stringified.
+ * as numbers or strings, so a number or bool is stringified; an integer
+ * keeps its digits whatever its size.
  *
  * @param v {json.Value} the document
  * @param ptr {string} a JSON Pointer into it
@@ -892,7 +964,7 @@ func nodeString(v as json.Value, ptr as string) {
     def kind as string init json.typeOf($v, $ptr);
     match ($kind) {
         when "string" { return json.asString($v, $ptr); }
-        when "int" { return convert.toString(json.asInt($v, $ptr)); }
+        when "int" { return json.encode(json.get($v, $ptr)); }
         when "float" { return convert.toString(json.asFloat($v, $ptr)); }
         when "bool" { return convert.toString(json.asBool($v, $ptr)); }
         else { return ""; }
@@ -913,7 +985,7 @@ func nodeInt(v as json.Value, ptr as string) {
     }
     def kind as string init json.typeOf($v, $ptr);
     match ($kind) {
-        when "int" { return json.asInt($v, $ptr); }
+        when "int" { return parseIntOrZero(json.encode(json.get($v, $ptr))); }
         when "float" { return floatToIntOrZero(json.asFloat($v, $ptr)); }
         when "bool" { return boolToInt(json.asBool($v, $ptr)); }
         when "string" { return parseIntOrZero(json.asString($v, $ptr)); }
@@ -936,7 +1008,7 @@ func nodeFloat(v as json.Value, ptr as string) {
     def kind as string init json.typeOf($v, $ptr);
     match ($kind) {
         when "float" { return json.asFloat($v, $ptr); }
-        when "int" { return convert.toFloat(json.asInt($v, $ptr)); }
+        when "int" { return parseFloatOrZero(json.encode(json.get($v, $ptr))); }
         when "string" { return parseFloatOrZero(json.asString($v, $ptr)); }
         else { return 0.0; }
     }
@@ -958,7 +1030,7 @@ func nodeBool(v as json.Value, ptr as string) {
     def kind as string init json.typeOf($v, $ptr);
     match ($kind) {
         when "bool" { return json.asBool($v, $ptr); }
-        when "int" { return json.asInt($v, $ptr) != 0; }
+        when "int" { return nodeString($v, $ptr) != "0"; }
         when "string" { return truthyWord(json.asString($v, $ptr)); }
         else { return false; }
     }

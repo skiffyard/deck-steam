@@ -162,14 +162,14 @@ func testARefusalIsASteamError() {
             "https://example.invalid answered HTTP 429: the key is being rate limited");
     }
     try {
-        rethrown("GET https://example.invalid", "rest", "x: HTTP 403: no", 403);
+        rethrown("GET https://example.invalid", "http", "malformed response");
         throw Error{kind: "missed", message: "rethrown did not throw"};
     } catch (e) {
-        testing.assertEqual($e.status, 403);
-        testing.assertEqual($e.message, "GET https://example.invalid failed: x: HTTP 403: no");
+        testing.assertEqual($e.status, 0);
+        testing.assertEqual($e.message, "GET https://example.invalid failed: malformed response");
     }
     try {
-        rethrown("GET https://example.invalid", "limit", "too big", 0);
+        rethrown("GET https://example.invalid", "limit", "too big");
         throw Error{kind: "missed", message: "rethrown did not throw"};
     } catch (e) {
         testing.assertEqual($e.kind, "limit");
@@ -432,7 +432,8 @@ func testTransportFailuresPassOn() {
 
 /**
  * Serve a loopback listener with one canned answer per connection (or none,
- * to let the client wait), until the listener is closed.
+ * to let the client wait), until the listener is closed. An answer that
+ * names `charset=iso-8859-1` is sent in it.
  *
  * @param l {net.Listener} the listener
  * @param answer {string} what to write after reading the request; "" to
@@ -440,6 +441,10 @@ func testTransportFailuresPassOn() {
  * @return {task of int} the server task; it returns the connections served
  */
 func serveCanned(l as net.Listener, answer as string) {
+    def charset as string init "utf-8";
+    if (strings.contains($answer, "charset=iso-8859-1")) {
+        $charset = "iso-8859-1";
+    }
     return spawn {
         def served as int init 0;
         def open as list of net.Conn init [];
@@ -458,7 +463,7 @@ func serveCanned(l as net.Listener, answer as string) {
             if ($answer == "") {
                 $open[] = $conn;
             } else {
-                net.writeBytes($conn, encoding.encode("utf-8", $answer));
+                net.writeBytes($conn, encoding.encode($charset, $answer));
                 net.close($conn);
             }
         }
@@ -508,4 +513,85 @@ func testDecodeBodyPassesTheCapOn() {
     } catch (e) {
         testing.assertEqual($e.kind, "limit");
     }
+}
+
+/**
+ * GET and POST a server with one canned answer.
+ *
+ * @param answer {string} the answer
+ * @return {list of SteamError} what the GET and the POST threw
+ */
+func refusalsOf(answer as string) {
+    def out as list of SteamError init [];
+    def c as Client init withRetries(client(""), 0);
+    def l as net.Listener init net.listen("127.0.0.1:0");
+    def t as task of int init serveCanned($l, $answer);
+    def r as rest.Client init httpClient("http://" + net.address($l), $c);
+    try {
+        getJson($r, "/x", {"q": "1"}, "http://x");
+    } catch (e) {
+        $out[] = $e;
+    }
+    try {
+        ensureOk(postForm($r, "/x", "q=1", "http://x").status, "http://x");
+    } catch (e) {
+        $out[] = $e;
+    }
+    net.close($l);
+    task.wait($t);
+    return $out;
+}
+
+# A refusal keeps its status whatever the encoding of its body.
+func testRefusalsThatAreNotUtf8KeepTheirStatus() {
+    def head as string init "HTTP/1.1 429 Too Many Requests\r\n" +
+        "Content-Type: text/html; charset=iso-8859-1\r\nConnection: close\r\n\r\n";
+    def got as list of SteamError init refusalsOf($head + "überlastet");
+    testing.assertEqual(len($got), 2);
+    for (def e in $got) {
+        testing.assertEqual($e.kind, "steam");
+        testing.assertEqual($e.status, 429);
+        testing.assertContains($e.message, "HTTP 429: the key is being rate limited");
+    }
+    $got = refusalsOf($head + "slow down");
+    testing.assertEqual($got[0].message, "GET http://x failed: HTTP 429: slow down");
+    $got = refusalsOf(strings.replace($head, "429 Too Many Requests", "200 OK") + "ü");
+    testing.assertEqual($got[0].status, 0);
+    testing.assertContains($got[0].message, "not UTF-8");
+}
+
+# Numbers outside int64 follow the readers' rule: the digits as text, the
+# nearest float, 0 as an int.
+func testIntegersOutsideInt64() {
+    def v as json.Value init json.decode('{"n": 18446744073709551615}');
+    testing.assertEqual(nodeString($v, "/n"), "18446744073709551615");
+    testing.assertEqual(nodeInt($v, "/n"), 0);
+    testing.assertEqual(nodeFloat($v, "/n"), 18446744073709551615.0);
+    testing.assertTrue(nodeBool($v, "/n"));
+}
+
+func testCountryIsTwoLetters() {
+    for (def bad in ["12", "D1", "ÄÖ", "D-"]) {
+        try {
+            withCountry(client(""), $bad);
+            throw Error{kind: "missed", message: $bad};
+        } catch (e) {
+            testing.assertEqual($e.kind, "steam");
+        }
+    }
+}
+
+# The body in a refusal's message is one cleaned line of at most 200
+# characters.
+func testRefusedGetQuotesAShortExcerpt() {
+    def head as string init "HTTP/1.1 403 Forbidden\r\nContent-Type: text/html; charset=utf-8\r\n" +
+        "Connection: close\r\n\r\n";
+    def got as list of SteamError init refusalsOf($head + "<h1>No\r\n\taccess" +
+        convert.fromCodepoint(27) + "[31m</h1>" + convert.fromCodepoint(8238));
+    testing.assertEqual($got[0].status, 403);
+    testing.assertEqual($got[0].message, "GET http://x failed: HTTP 403: <h1>No access?[31m</h1>?");
+    $got = refusalsOf($head + strings.replicate("ä", 5000));
+    testing.assertEqual(
+        $got[0].message,
+        "GET http://x failed: HTTP 403: " + strings.replicate("ä", 200) + "...");
 }

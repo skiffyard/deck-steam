@@ -493,6 +493,8 @@ func opensTagName(runes as list of string, at as int) {
 /**
  * Where a Steam clan-image embed and the path behind it end.
  *
+ * The path runs to the next space, `[` or `<`.
+ *
  * Handled inside `plainText`'s single pass: a separate sweep would search
  * the body once per marker, quadratic in the number of images.
  *
@@ -509,7 +511,8 @@ func clanImageEnd(runes as list of string, at as int) {
         def stop as int init $at + len($token);
         if ($stop <= len($runes) and sliceRunes($runes, $at, $stop) == $token) {
             def past as int init $stop;
-            while ($past < len($runes) and not isSpace($runes[$past])) {
+            while ($past < len($runes) and not isSpace($runes[$past]) and
+                $runes[$past] != "[" and $runes[$past] != "<") {
                 $past = $past + 1;
             }
             return $past;
