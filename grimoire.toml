@@ -12,7 +12,7 @@ clean = true
 jobs = 0
 
 [html]
-theme = "grimoire"
+theme = "spectrum"
 mode = "auto"
 navPosition = "left"
 tocPosition = "right"
