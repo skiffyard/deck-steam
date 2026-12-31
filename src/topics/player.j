@@ -137,6 +137,7 @@ export func ownedGameCount(c as Client, steamId as string) as int {
         "include_played_free_games": "1"
     };
     def body as json.Value init apiGet($c, "IPlayerService", "GetOwnedGames", 1, $params);
+    requireObject($body, "/response");
     return nodeInt($body, "/response/game_count");
 }
 
@@ -173,7 +174,7 @@ export func steamLevel(c as Client, steamId as string) as int {
     requireKey($c, "reading a Steam level");
     def params as map of string to string init {"steamid": normalizeSteamId($steamId)};
     def body as json.Value init apiGet($c, "IPlayerService", "GetSteamLevel", 1, $params);
-    return nodeInt($body, "/response/player_level");
+    return steamLevelFrom($body);
 }
 
 /**
@@ -217,12 +218,13 @@ export func badgeProgress(c as Client, steamId as string, badgeId as int) as lis
         "GetCommunityBadgeProgress",
         1,
         $params);
+    requireObject($body, "/response");
     def out as list of BadgeQuest init [];
     for (def i in 0..nodeLength($body, "/response/quests")) {
         def node as json.Value init nodeItem($body, "/response/quests", $i);
         $out[] = BadgeQuest{
-            questId: nodeInt($node, "/questid"),
-            completed: nodeBool($node, "/completed")
+            questId: requireInt($node, "/questid"),
+            completed: requireBool($node, "/completed")
         };
     }
     return $out;
@@ -246,6 +248,7 @@ export func sharedGameLender(c as Client, steamId as string, appId as int) as st
         "appid_playing": convert.toString(ensureAppId($appId))
     };
     def body as json.Value init apiGet($c, "IPlayerService", "IsPlayingSharedGame", 1, $params);
+    requireObject($body, "/response");
     def lender as string init nodeString($body, "/response/lender_steamid");
     if ($lender == "0") {
         return "";
@@ -314,7 +317,8 @@ export func unplayed(games as list of OwnedGame) as list of OwnedGame {
  * @param appId {int} the application id
  * @param iconHash {string} the hash from `OwnedGame.iconHash`
  * @return {string} the icon URL, or "" when the game has no icon
- * @throws {Error} kind "steam" when the app id is not positive
+ * @throws {Error} kind "steam" when the app id is not positive, or the hash
+ *                 is not 40 lowercase hex digits
  */
 export func gameIconUrl(appId as int, iconHash as string) as string {
     ensureAppId($appId);
@@ -322,8 +326,24 @@ export func gameIconUrl(appId as int, iconHash as string) as string {
     if ($hash == "") {
         return "";
     }
+    if (not regex.matches('^[0-9a-f]{40}$', $hash)) {
+        raiseError("the icon hash must be 40 lowercase hex digits, got \"" + $hash + "\"");
+    }
     return MEDIA_BASE + "/steamcommunity/public/images/apps/" +
         convert.toString($appId) + "/" + $hash + ".jpg";
+}
+
+/**
+ * Read a `GetSteamLevel` reply.
+ *
+ * @param body {json.Value} the decoded response
+ * @return {int} the level, 0 when the profile hides it
+ * @throws {Error} kind "steam" on a reply of another shape
+ * @internal
+ */
+func steamLevelFrom(body as json.Value) {
+    requireObject($body, "/response");
+    return nodeInt($body, "/response/player_level");
 }
 
 /**
@@ -336,6 +356,7 @@ export func gameIconUrl(appId as int, iconHash as string) as string {
  * @internal
  */
 func ownedGamesFrom(body as json.Value, ptr as string) {
+    requireObject($body, "/response");
     def out as list of OwnedGame init [];
     for (def i in 0..nodeLength($body, $ptr)) {
         $out[] = ownedGameFrom(nodeItem($body, $ptr, $i));
@@ -352,7 +373,7 @@ func ownedGamesFrom(body as json.Value, ptr as string) {
  */
 func ownedGameFrom(node as json.Value) {
     return OwnedGame{
-        appId: nodeInt($node, "/appid"),
+        appId: requireInt($node, "/appid"),
         name: nodeString($node, "/name"),
         playtimeForever: nodeInt($node, "/playtime_forever"),
         playtimeTwoWeeks: nodeInt($node, "/playtime_2weeks"),
@@ -374,11 +395,12 @@ func ownedGameFrom(node as json.Value) {
  * @internal
  */
 func badgeCollectionFrom(body as json.Value) {
+    requireObject($body, "/response");
     def owned as list of Badge init [];
     for (def i in 0..nodeLength($body, "/response/badges")) {
         def node as json.Value init nodeItem($body, "/response/badges", $i);
         $owned[] = Badge{
-            badgeId: nodeInt($node, "/badgeid"),
+            badgeId: requireInt($node, "/badgeid"),
             appId: nodeInt($node, "/appid"),
             level: nodeInt($node, "/level"),
             completionTime: nodeInt($node, "/completion_time"),

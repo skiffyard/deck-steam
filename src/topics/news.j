@@ -187,6 +187,7 @@ export func newsForAppFeeds(
         $params["feeds"] = $named;
     }
     def body as json.Value init apiGet($c, "ISteamNews", "GetNewsForApp", 2, $params);
+    requireObject($body, "/appnews");
     def out as list of NewsItem init [];
     for (def i in 0..nodeLength($body, "/appnews/newsitems")) {
         $out[] = newsItemFrom(nodeItem($body, "/appnews/newsitems", $i));
@@ -214,6 +215,9 @@ export func newsForAppFeeds(
 export func plainText(markup as string) as string {
     def runes as list of string init strings.chars($markup);
     def parts as list of string init [];
+    # index of the next closing bracket, looked up again once $i has passed it
+    def nextAngle as int init -1;
+    def nextSquare as int init -1;
     def i as int init 0;
     while ($i < len($runes)) {
         def ch as string init $runes[$i];
@@ -229,7 +233,17 @@ export func plainText(markup as string) as string {
             $i = $embed;
             continue;
         }
-        def close as int init markupEnd($runes, $i);
+        if ($ch == "<" and $nextAngle <= $i) {
+            $nextAngle = nextRune($runes, $i + 1, ">");
+        }
+        if ($ch == "[" and $nextSquare <= $i) {
+            $nextSquare = nextRune($runes, $i + 1, "]");
+        }
+        def closer as int init $nextAngle;
+        if ($ch == "[") {
+            $closer = $nextSquare;
+        }
+        def close as int init markupEnd($runes, $i, $closer);
         if ($close < 0) {
             $parts[] = $runes[$i];
             $i = $i + 1;
@@ -275,7 +289,7 @@ export func summarize(text as string, maxChars as int) as string {
  */
 func newsItemFrom(node as json.Value) {
     return NewsItem{
-        gid: nodeString($node, "/gid"),
+        gid: requireString($node, "/gid"),
         title: nodeString($node, "/title"),
         url: nodeString($node, "/url"),
         isExternalUrl: nodeBool($node, "/is_external_url"),
@@ -294,60 +308,45 @@ func newsItemFrom(node as json.Value) {
  *
  * A `<` or `[` that opens a recognized tag reports the index of its
  * closing bracket; prose, arithmetic or an unclosed bracket reports -1 and
- * is copied through. The name check runs before the scan for the closing
- * bracket, so a loose bracket costs one comparison, not a `MARKUP_SPAN`
- * search.
+ * is copied through.
  *
  * @param runes {list of string} the text, one entry per code point
  * @param at {int} the position to look at
+ * @param closer {int} index of the next bracket that could close it
  * @return {int} index of the closing bracket, or -1 when this is not markup
  * @internal
  */
-func markupEnd(runes as list of string, at as int) {
+func markupEnd(runes as list of string, at as int, closer as int) {
     def ch as string init $runes[$at];
     if ($ch != "<" and $ch != "[") {
         return -1;
     }
-    if (not opensTagName($runes, $at)) {
+    if ($closer >= len($runes) or $closer - $at >= MARKUP_SPAN or not opensTagName($runes, $at)) {
         return -1;
     }
-    if ($ch == "<") {
-        def close as int init closingBracket($runes, $at, ">");
-        if ($close >= 0 and isHtmlTag(sliceRunes($runes, $at + 1, $close))) {
-            return $close;
-        }
-        return -1;
-    }
-    if ($ch == "[") {
-        def close as int init closingBracket($runes, $at, "]");
-        if ($close >= 0 and isBbcodeTag(sliceRunes($runes, $at + 1, $close))) {
-            return $close;
-        }
-        return -1;
+    def inner as string init sliceRunes($runes, $at + 1, $closer);
+    if ($ch == "<" and isHtmlTag($inner) or $ch == "[" and isBbcodeTag($inner)) {
+        return $closer;
     }
     return -1;
 }
 
 /**
- * Find the bracket that closes a tag, within the markup span.
+ * Find the next occurrence of one code point.
  *
  * @param runes {list of string} the text, one entry per code point
- * @param open {int} index of the opening bracket
- * @param closer {string} the closing bracket to look for
- * @return {int} its index, or -1 when there is none close enough
+ * @param from {int} the first index to look at
+ * @param rune {string} the code point to look for
+ * @return {int} its index, or the length of the text when there is none
  * @internal
  */
-func closingBracket(runes as list of string, open as int, closer as string) {
-    def limit as int init $open + MARKUP_SPAN;
-    if ($limit > len($runes)) {
-        $limit = len($runes);
-    }
-    for (def i in ($open + 1)..$limit) {
-        if ($runes[$i] == $closer) {
+func nextRune(runes as list of string, from as int, rune as string) {
+    for (def i in $from..len($runes)) {
+        if ($runes[$i] == $rune) {
             return $i;
         }
     }
-    return -1;
+    return len($runes);
 }
 
 /**

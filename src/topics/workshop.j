@@ -129,10 +129,11 @@ export func publishedFileDetails(
         "GetPublishedFileDetails",
         1,
         $form);
+    requireObject($body, "/response");
     def out as list of PublishedFile init [];
     for (def i in 0..nodeLength($body, "/response/publishedfiledetails")) {
         def node as json.Value init nodeItem($body, "/response/publishedfiledetails", $i);
-        if (nodeInt($node, "/result") == 1) {
+        if (requireInt($node, "/result") == 1) {
             $out[] = publishedFileFrom($node);
         }
     }
@@ -173,6 +174,7 @@ export func collectionDetails(c as Client, collectionIds as list of string) as l
         "GetCollectionDetails",
         1,
         $form);
+    requireObject($body, "/response");
     def out as list of Collection init [];
     for (def i in 0..nodeLength($body, "/response/collectiondetails")) {
         $out[] = collectionFrom(nodeItem($body, "/response/collectiondetails", $i));
@@ -296,7 +298,7 @@ func ensureFileId(id as string) {
  */
 func publishedFileFrom(node as json.Value) {
     return PublishedFile{
-        publishedFileId: nodeString($node, "/publishedfileid"),
+        publishedFileId: requireString($node, "/publishedfileid"),
         creator: nodeString($node, "/creator"),
         creatorAppId: nodeInt($node, "/creator_app_id"),
         consumerAppId: nodeInt($node, "/consumer_app_id"),
@@ -332,14 +334,14 @@ func collectionFrom(node as json.Value) {
     for (def i in 0..nodeLength($node, "/children")) {
         def child as json.Value init nodeItem($node, "/children", $i);
         $items[] = CollectionItem{
-            publishedFileId: nodeString($child, "/publishedfileid"),
+            publishedFileId: requireString($child, "/publishedfileid"),
             sortOrder: nodeInt($child, "/sortorder"),
             fileType: nodeInt($child, "/filetype")
         };
     }
     return Collection{
-        publishedFileId: nodeString($node, "/publishedfileid"),
-        found: nodeInt($node, "/result") == 1,
+        publishedFileId: requireString($node, "/publishedfileid"),
+        found: requireInt($node, "/result") == 1,
         items: $items
     };
 }

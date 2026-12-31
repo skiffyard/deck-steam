@@ -84,6 +84,61 @@ func testFriendFrom() {
     testing.assertEqual($f.friendSince, 1234567890);
 }
 
+# Steam answers a private friend list with 401; every other refusal throws.
+func testPrivateFriendListIsEmpty() {
+    def none as list of Friend init [];
+    for (def answer in [
+        "HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+        okAnswer("\{\}")
+    ]) {
+        def l as net.Listener init net.listen("127.0.0.1:0");
+        def t as task of list of string init serveEach($l, [$answer]);
+        testing.assertEqual(
+            friendListAt("http://" + net.address($l), client("k"), "76561197960287930"),
+            $none);
+        task.wait($t);
+        net.close($l);
+    }
+    for (def answer in [
+        "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+        okAnswer('{"error": "internal"}')
+    ]) {
+        def l as net.Listener init net.listen("127.0.0.1:0");
+        def t as task of list of string init serveEach($l, [$answer]);
+        try {
+            friendListAt("http://" + net.address($l), client("k"), "76561197960287930");
+            throw Error{kind: "missed", message: $answer};
+        } catch (e) {
+            testing.assertEqual($e.kind, "steam");
+        }
+        task.wait($t);
+        net.close($l);
+    }
+}
+
+func testRowsNeedTheirSteamId() {
+    testing.assertThrows("summaryOfANumber", "steam");
+    testing.assertThrows("emptySummary", "steam");
+    testing.assertThrows("emptyFriend", "steam");
+    testing.assertThrows("emptyBan", "steam");
+}
+
+func summaryOfANumber() {
+    playerSummaryFrom(json.decode("5"));
+}
+
+func emptySummary() {
+    playerSummaryFrom(json.decode("\{\}"));
+}
+
+func emptyFriend() {
+    friendFrom(json.decode("\{\}"));
+}
+
+func emptyBan() {
+    playerBanFrom(json.decode("\{\}"));
+}
+
 func testPlayerBanFrom() {
     def node as json.Value init json.decode('{
         "SteamId": "76561197960287930",
@@ -176,6 +231,35 @@ func keylessGroups() {
 func testResolveAccountShortCircuitsOnAnId() {
     testing.assertEqual(resolveAccount(client(""), "STEAM_1:0:11101"), "76561197960287930");
     testing.assertEqual(resolveAccount(client(""), "[U:1:22202]"), "76561197960287930");
+}
+
+func testResolveAccountReadsProfilesUrlsLocally() {
+    for (def url in [
+        "https://steamcommunity.com/profiles/76561197960287930/",
+        "steamcommunity.com/profiles/76561197960287930?l=german",
+        "https://steamcommunity.com/profiles/[U:1:22202]"
+    ]) {
+        testing.assertEqual(resolveAccount(client(""), $url), "76561197960287930");
+    }
+}
+
+func testResolveAccountRefusesOtherUrls() {
+    # with a key, so that only the check keeps them from being sent
+    for (def bad in [
+        "https://steamcommunity.com/profiles/name",
+        "https://steamcommunity.com/groups/valve",
+        "https://steamcommunity.com/id/name/inventory",
+        "a/b",
+        "a:b"
+    ]) {
+        try {
+            resolveAccount(withTimeout(client("k"), 1), $bad);
+            throw Error{kind: "missed", message: $bad};
+        } catch (e) {
+            testing.assertEqual($e.kind, "steam");
+            testing.assertContains($e.message, "is not a ");
+        }
+    }
 }
 
 func testSingleAccountCallsRefuseEarly() {

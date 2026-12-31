@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: LGPL-3.0-only
 # SPDX-FileCopyrightText: Copyright (C) 2026 mplx <mplx@jennifer-lang.dev>
 # pragma-jennifer-version: >=0.29.0
+# pragma-jennifer-capability: net
 
 /**
  * steam - a typed client for Valve's Steam Web API (`api.steampowered.com`),
@@ -39,6 +40,7 @@ use json;
 use io;
 use os;
 use regex;
+use task;
 
 import "rest.j" as rest;
 import "http.j" as http;

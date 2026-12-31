@@ -62,6 +62,25 @@ func testGameServerFrom() {
     testing.assertFalse($s.lan);
 }
 
+func testGameServersFrom() {
+    def body as json.Value init json.decode('{"response": {"success": true, "servers": [
+        {"addr": "192.0.2.10:27015"}
+    ]}}');
+    testing.assertEqual(gameServersFrom($body, "192.0.2.10")[0].address, "192.0.2.10:27015");
+    testing.assertEqual(
+        len(gameServersFrom(json.decode('{"response": {"success": true}}'), "192.0.2.10")),
+        0);
+    try {
+        gameServersFrom(
+            json.decode('{"response": {"success": false, "message": "Invalid address"}}'),
+            "x");
+        throw Error{kind: "missed", message: "a refused address passed"};
+    } catch (e) {
+        testing.assertEqual($e.kind, "steam");
+        testing.assertEqual($e.message, "Steam lists no servers at x: Invalid address");
+    }
+}
+
 func testImageUrls() {
     testing.assertEqual(storePageUrl(440), "https://store.steampowered.com/app/440");
     testing.assertEqual(

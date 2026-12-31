@@ -86,6 +86,23 @@ func testPriceFromAbsentObject() {
     testing.assertEqual(discountLabel($p), "");
 }
 
+func testPriceFromOddObjects() {
+    # the storefront writes an empty object as a list
+    testing.assertEqual(
+        priceFrom(json.decode('{"price_overview": []}'), "/price_overview"),
+        emptyPrice());
+    testing.assertThrows("priceWithoutAmount", "steam");
+    testing.assertThrows("priceThatIsAList", "steam");
+}
+
+func priceWithoutAmount() {
+    priceFrom(json.decode('{"price_overview": {"currency": "EUR"}}'), "/price_overview");
+}
+
+func priceThatIsAList() {
+    priceFrom(json.decode('{"price_overview": [1, 2]}'), "/price_overview");
+}
+
 func testIsDiscountedNeedsBothSignals() {
     def odd as Price init Price{
         currency: "EUR",
@@ -226,6 +243,13 @@ func testStoreRecordData() {
     testing.assertEqual(
         json.asInt(storeData(json.decode('{"7":{"success":true,"data":{"a":1}}}'), "/7"), "/a"),
         1);
+    try {
+        storeData(json.decode('{"7":{"success":true,"data":"x"}}'), "/7");
+        throw Error{kind: "missed", message: "a string passed as data"};
+    } catch (e) {
+        testing.assertEqual($e.kind, "steam");
+        testing.assertContains($e.message, "not an object");
+    }
     for (def bad in ['{"7":{"success":true}}', '{"7":{"success":true,"data":null}}']) {
         try {
             storeData(json.decode($bad), "/7");

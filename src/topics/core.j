@@ -38,6 +38,15 @@ def const EXCERPT_SHOWN as int init 200;
 export def const DEFAULT_TIMEOUT_MS as int init 15000;
 
 /**
+ * Whole-call deadline a fresh client starts with, in milliseconds: one call
+ * with its redirects, its retries and the waits between them.
+ */
+export def const DEFAULT_REQUEST_TIMEOUT_MS as int init 60000;
+
+# The longest wait `task.waitTimeout` takes.
+def const REQUEST_TIMEOUT_MAX_MS as int init 9223372036854;
+
+/**
  * Number of times a fresh client retries a 429 or 5xx before giving up.
  */
 export def const DEFAULT_RETRIES as int init 2;
@@ -116,7 +125,9 @@ export def const CURRENCY_CAD as int init 20;
  * @field countryCode {string} two-letter storefront country, e.g. "US"; decides
  *        prices and regional availability
  * @field currency {int} wallet currency id for market prices
- * @field timeoutMs {int} per-request idle timeout in milliseconds
+ * @field timeoutMs {int} idle timeout per read in milliseconds
+ * @field requestTimeoutMs {int} deadline of one whole call in milliseconds,
+ *        retries included; 0 for `DEFAULT_REQUEST_TIMEOUT_MS`
  * @field retries {int} retry budget for a 429 or 5xx
  * @field backoffMs {int} base delay before the first retry, in milliseconds
  * @field verbose {bool} print every request to stdout, credentials redacted
@@ -127,6 +138,7 @@ export def struct Client {
     countryCode as string,
     currency as int,
     timeoutMs as int,
+    requestTimeoutMs as int,
     retries as int,
     backoffMs as int,
     verbose as bool
@@ -139,8 +151,8 @@ export def struct Client {
  * yes or on seeds the verbose flag.
  *
  * @param apiKey {string} the Web API key, or "" for keyless use
- * @return {Client} a client with English / US / USD defaults, 15000 ms
- *         timeout, 2 retries and 500 ms backoff
+ * @return {Client} a client with English / US / USD defaults, 15000 ms idle
+ *         timeout, 60000 ms per call, 2 retries and 500 ms backoff
  * @example
  *   def c as steam.Client init steam.client("YOUR-KEY");
  */
@@ -151,6 +163,7 @@ export func client(apiKey as string) as Client {
         countryCode: "US",
         currency: CURRENCY_USD,
         timeoutMs: DEFAULT_TIMEOUT_MS,
+        requestTimeoutMs: DEFAULT_REQUEST_TIMEOUT_MS,
         retries: DEFAULT_RETRIES,
         backoffMs: DEFAULT_BACKOFF_MS,
         verbose: verboseFromEnv()
@@ -234,7 +247,8 @@ export func withCurrency(c as Client, currency as int) as Client {
 }
 
 /**
- * A copy of the client with another per-request idle timeout.
+ * A copy of the client with another idle timeout, the longest wait for the
+ * next bytes. `withRequestTimeout` bounds the whole call.
  *
  * 0 does not restore `DEFAULT_TIMEOUT_MS`: the bundled `http` module reads
  * it as unset and applies its own 30000 ms default.
@@ -250,6 +264,27 @@ export func withTimeout(c as Client, timeoutMs as int) as Client {
     }
     def next as Client init $c;
     $next.timeoutMs = $timeoutMs;
+    return $next;
+}
+
+/**
+ * A copy of the client with another deadline for one whole call: connecting,
+ * redirects, the reply, the retries and the waits between them. A call past
+ * it throws kind "timeout". Raise it with `withRetries` / `withBackoff`, and
+ * for catalogue pages on a slow line.
+ *
+ * @param c {Client} the client to copy
+ * @param requestTimeoutMs {int} deadline in milliseconds, at most
+ *        9223372036854; 0 for `DEFAULT_REQUEST_TIMEOUT_MS`
+ * @return {Client} the copy
+ * @throws {Error} kind "steam" when the deadline is negative or too large
+ * @example
+ *   $c = steam.withRequestTimeout($c, 300000);
+ */
+export func withRequestTimeout(c as Client, requestTimeoutMs as int) as Client {
+    def next as Client init $c;
+    $next.requestTimeoutMs = $requestTimeoutMs;
+    callDeadline($next);
     return $next;
 }
 
@@ -297,8 +332,9 @@ export func withBackoff(c as Client, backoffMs as int) as Client {
 
 /**
  * A copy of the client that prints each request as one `steam>` line
- * (method, URL, parameters) before sending it. `key`, `access_token`,
- * `token` and `login_token` print as `<redacted>`.
+ * (method, URL, parameters) before sending it. The value of a parameter
+ * whose name contains `key`, `token`, `secret` or `password`, in any case,
+ * prints as `<redacted>`.
  *
  * @param c {Client} the client to copy
  * @param enabled {bool} true to print requests
@@ -438,6 +474,26 @@ func verboseFromEnv() {
 }
 
 /**
+ * The deadline of one whole call.
+ *
+ * @param c {Client} the API client
+ * @return {int} milliseconds, the default for 0
+ * @throws {Error} kind "steam" when the client's deadline is negative or too large
+ * @internal
+ */
+func callDeadline(c as Client) {
+    if ($c.requestTimeoutMs < 0 or $c.requestTimeoutMs > REQUEST_TIMEOUT_MAX_MS) {
+        raiseError("the request timeout must be between 0 and " +
+            convert.toString(REQUEST_TIMEOUT_MAX_MS) + " ms, got " +
+            convert.toString($c.requestTimeoutMs));
+    }
+    if ($c.requestTimeoutMs == 0) {
+        return DEFAULT_REQUEST_TIMEOUT_MS;
+    }
+    return $c.requestTimeoutMs;
+}
+
+/**
  * Build the path of a Web API method.
  *
  * @param service {string} the interface name
@@ -477,6 +533,19 @@ func httpClient(base as string, c as Client) {
 }
 
 /**
+ * Build the REST client for a Web API request. It follows no redirect: the
+ * API sends none, and a followed one could carry a parameter to another host.
+ *
+ * @param base {string} the host to talk to
+ * @param c {Client} the API client carrying the request policy
+ * @return {rest.Client} a configured REST client
+ * @internal
+ */
+func apiClient(base as string, c as Client) {
+    return rest.withRedirects(httpClient($base, $c), 0);
+}
+
+/**
  * Copy a parameter map with the client's key appended.
  *
  * @param c {Client} the API client
@@ -496,13 +565,18 @@ func withKey(c as Client, params as map of string to string) {
  * Whether a parameter carries a credential and must not be printed.
  *
  * @param name {string} the parameter name
- * @return {bool} true for the API key, the OAuth-style tokens, and a
- *         game server login token
+ * @return {bool} true when the name contains "key", "token", "secret" or
+ *         "password", in any case
  * @internal
  */
 func isSecret(name as string) {
-    return $name == "key" or $name == "access_token" or $name == "token" or
-        $name == "login_token";
+    def lowered as string init strings.lower($name);
+    for (def word in ["key", "token", "secret", "password"]) {
+        if (strings.contains($lowered, $word)) {
+            return true;
+        }
+    }
+    return false;
 }
 
 /**
@@ -518,9 +592,9 @@ func requestLine(verb as string, url as string, params as map of string to strin
     def parts as list of string init [];
     for (def name in $params) {
         if (isSecret($name)) {
-            $parts[] = $name + "=<redacted>";
+            $parts[] = uri.encodeForm($name) + "=<redacted>";
         } else {
-            $parts[] = $name + "=" + uri.encodeForm($params[$name]);
+            $parts[] = uri.encodeForm($name) + "=" + uri.encodeForm($params[$name]);
         }
     }
     if (len($parts) == 0) {
@@ -564,15 +638,40 @@ func apiGet(
     method as string,
     version as int,
     params as map of string to string) {
+    return apiGetAt(API_BASE, $c, $service, $method, $version, $params);
+}
+
+/**
+ * `apiGet` against a given host.
+ *
+ * @param base {string} the host to talk to
+ * @param c {Client} the API client
+ * @param service {string} the interface name
+ * @param method {string} the method name
+ * @param version {int} the method version
+ * @param params {map of string to string} query parameters
+ * @return {json.Value} the decoded body
+ * @throws {Error} as `apiGet`
+ * @internal
+ */
+func apiGetAt(
+    base as string,
+    c as Client,
+    service as string,
+    method as string,
+    version as int,
+    params as map of string to string) {
     def path as string init apiPath($service, $method, $version);
     def query as map of string to string init withKey($c, $params);
-    logRequest($c, "GET", API_BASE + $path, $query);
-    return getJson(httpClient(API_BASE, $c), $path, $query, API_BASE + $path);
+    def totalMs as int init callDeadline($c);
+    logRequest($c, "GET", $base + $path, $query);
+    return getJson(apiClient($base, $c), $path, $query, $base + $path, $totalMs);
 }
 
 /**
  * POST a Web API method as a form and decode the reply. The
- * `ISteamRemoteStorage` lookups only answer a form POST.
+ * `ISteamRemoteStorage` lookups only answer a form POST. They are keyless,
+ * so the client's key is not sent.
  *
  * @param c {Client} the API client
  * @param service {string} the interface name
@@ -589,12 +688,35 @@ func apiPost(
     method as string,
     version as int,
     params as map of string to string) {
+    return apiPostAt(API_BASE, $c, $service, $method, $version, $params);
+}
+
+/**
+ * `apiPost` against a given host.
+ *
+ * @param base {string} the host to talk to
+ * @param c {Client} the API client
+ * @param service {string} the interface name
+ * @param method {string} the method name
+ * @param version {int} the method version
+ * @param params {map of string to string} form fields
+ * @return {json.Value} the decoded body
+ * @throws {Error} as `apiPost`
+ * @internal
+ */
+func apiPostAt(
+    base as string,
+    c as Client,
+    service as string,
+    method as string,
+    version as int,
+    params as map of string to string) {
     def path as string init apiPath($service, $method, $version);
-    def form as map of string to string init withKey($c, $params);
-    def url as string init API_BASE + $path;
-    logRequest($c, "POST", $url, $form);
-    def body as string init uri.buildQuery($form);
-    def reply as rest.Response init postForm(httpClient(API_BASE, $c), $path, $body, $url);
+    def url as string init $base + $path;
+    def totalMs as int init callDeadline($c);
+    logRequest($c, "POST", $url, $params);
+    def body as string init uri.buildQuery($params);
+    def reply as rest.Response init postForm(apiClient($base, $c), $path, $body, $url, $totalMs);
     ensureOk($reply.status, $url);
     return decodeBody($reply.body, $url);
 }
@@ -612,8 +734,9 @@ func apiPost(
  */
 func storeGet(c as Client, path as string, params as map of string to string) {
     def url as string init STORE_BASE + $path;
+    def totalMs as int init callDeadline($c);
     logRequest($c, "GET", $url, $params);
-    return getJson(httpClient(STORE_BASE, $c), $path, $params, $url);
+    return getJson(httpClient(STORE_BASE, $c), $path, $params, $url, $totalMs);
 }
 
 /**
@@ -629,21 +752,25 @@ func storeGet(c as Client, path as string, params as map of string to string) {
  */
 func communityGet(c as Client, path as string, params as map of string to string) {
     def url as string init COMMUNITY_BASE + $path;
+    def totalMs as int init callDeadline($c);
     logRequest($c, "GET", $url, $params);
-    return getJson(httpClient(COMMUNITY_BASE, $c), $path, $params, $url);
+    return getJson(httpClient(COMMUNITY_BASE, $c), $path, $params, $url, $totalMs);
 }
 
 /**
- * Send a request and read the reply as text. The body of a refusal that is
- * not UTF-8 reads as "", so its status is not lost.
+ * Send a request under the call's deadline and read the reply as text. The
+ * body of a refusal that is not UTF-8 reads as "", so its status is not lost.
  *
  * @param r {rest.Client} the configured REST client
  * @param method {string} the HTTP method
  * @param path {string} the request path, with its query string
  * @param headers {map of string to string} request headers
  * @param body {string} the request body, "" for none
+ * @param totalMs {int} the deadline of the whole call, retries included
+ * @param what {string} the request without its query string, for the message
  * @return {rest.Response} the reply, whatever its status
- * @throws {Error} kind "steam" for a 2xx reply that is not UTF-8; else as `http.sendBytes`
+ * @throws {Error} kind "timeout" past the deadline, kind "steam" for a 2xx reply that is not UTF-8;
+ *   else as `http.sendBytes`
  * @internal
  */
 func exchange(
@@ -651,13 +778,37 @@ func exchange(
     method as string,
     path as string,
     headers as map of string to string,
-    body as string) {
-    def reply as http.BytesResponse init http.sendBytes(
-        $method,
-        $r.baseUrl + $path,
-        $headers,
-        encoding.encode("utf-8", $body),
-        $r.options);
+    body as string,
+    totalMs as int,
+    what as string) {
+    def t as task of http.BytesResponse init spawn {
+        return http.sendBytes(
+            $method,
+            $r.baseUrl + $path,
+            $headers,
+            encoding.encode("utf-8", $body),
+            $r.options);
+    };
+    def reply as http.BytesResponse;
+    try {
+        $reply = task.waitTimeout($t, $totalMs);
+    } catch (e) {
+        # a failure of the request itself, unless the caller was cancelled or
+        # the deadline passed first; cancelling closes the request's socket
+        if (task.poll($t) and $e.kind != "cancelled") {
+            throw $e;
+        }
+        task.cancel($t);
+        task.discard($t);
+        if ($e.kind == "timeout") {
+            throw Error{
+                kind: "timeout",
+                message: $what + " failed: no complete reply within " +
+                    convert.toString($totalMs) + " ms"
+            };
+        }
+        throw $e;
+    }
     def content as string init "";
     try {
         $content = encoding.decode("utf-8", $reply.body);
@@ -695,18 +846,24 @@ func excerpt(body as string) {
  * @param path {string} the request path
  * @param params {map of string to string} query parameters
  * @param url {string} the full URL, for the error message
+ * @param totalMs {int} the deadline of the whole call
  * @return {json.Value} the decoded body
  * @throws {Error} kind "steam" on a non-2xx status, with an excerpt of the body, or wrapping whatever went wrong
  * @internal
  */
-func getJson(r as rest.Client, path as string, params as map of string to string, url as string) {
+func getJson(
+    r as rest.Client,
+    path as string,
+    params as map of string to string,
+    url as string,
+    totalMs as int) {
     def query as string init "";
     if (len($params) > 0) {
         $query = "?" + uri.buildQuery($params);
     }
     def reply as rest.Response;
     try {
-        $reply = exchange($r, "GET", $path + $query, {}, "");
+        $reply = exchange($r, "GET", $path + $query, {}, "", $totalMs, "GET " + $url);
         if ($reply.status >= 200 and $reply.status < 300) {
             return json.decode($reply.body);
         }
@@ -736,18 +893,21 @@ func getJson(r as rest.Client, path as string, params as map of string to string
  * @param path {string} the request path
  * @param body {string} the form-encoded body
  * @param url {string} the full URL, for the error message
+ * @param totalMs {int} the deadline of the whole call
  * @return {rest.Response} the raw response
  * @throws {Error} kind "steam" wrapping whatever went wrong
  * @internal
  */
-func postForm(r as rest.Client, path as string, body as string, url as string) {
+func postForm(r as rest.Client, path as string, body as string, url as string, totalMs as int) {
     try {
         return exchange(
             $r,
             "POST",
             $path,
             {"Content-Type": "application/x-www-form-urlencoded"},
-            $body);
+            $body,
+            $totalMs,
+            "POST " + $url);
     } catch (e) {
         # a transport failure, a deadline, a closed connection or a
         # cancellation goes on as it is; a cap keeps its kind in rethrown
@@ -948,110 +1108,312 @@ func joinSteamIds(steamIds as list of string, limit as int) {
 }
 
 /**
+ * Refuse a reply that does not have the documented shape.
+ *
+ * @param ptr {string} JSON Pointer to the value at fault, relative to the
+ *        reply or to the list entry being read
+ * @param problem {string} what is wrong with it
+ * @throws {SteamError} always, kind "steam", status 0
+ * @internal
+ */
+func raiseShape(ptr as string, problem as string) {
+    def place as string init "a reply or list entry";
+    if ($ptr != "") {
+        $place = "\"" + $ptr + "\"";
+    }
+    raiseError("unexpected reply from Steam: " + $place + " " + $problem);
+}
+
+/**
+ * The type of a value in a JSON document, with an absent value told from one
+ * that cannot be there because the value around it is no object. The
+ * storefront writes an empty object as `[]`, so an empty list inside the
+ * document counts as one.
+ *
+ * @param v {json.Value} the document
+ * @param ptr {string} a JSON Pointer into it
+ * @return {string} as `json.typeOf`; "missing" also for null
+ * @throws {Error} kind "steam" when an enclosing value is not an object
+ * @internal
+ */
+func nodeKind(v as json.Value, ptr as string) {
+    def kind as string init json.typeOf($v, $ptr);
+    if ($kind != "missing") {
+        if ($kind == "null" and $ptr != "") {
+            return "missing";
+        }
+        return $kind;
+    }
+    def at as string init $ptr;
+    def around as string init "missing";
+    while ($around == "missing") {
+        $at = $at[..strings.lastIndexOf($at, "/")];
+        $around = json.typeOf($v, $at);
+    }
+    if ($around == "map") {
+        return "missing";
+    }
+    if ($at != "" and ($around == "null" or $around == "list" and json.length($v, $at) == 0)) {
+        return "missing";
+    }
+    raiseShape($at, "is of type " + $around + ", not an object");
+}
+
+/**
+ * Refuse a document without an object at a pointer.
+ *
+ * @param v {json.Value} the document
+ * @param ptr {string} a JSON Pointer to the object
+ * @throws {Error} kind "steam" when it is absent or anything else
+ * @internal
+ */
+func requireObject(v as json.Value, ptr as string) {
+    def kind as string init nodeKind($v, $ptr);
+    if ($kind != "map") {
+        raiseShape($ptr, "is " + shapeName($kind) + ", not an object");
+    }
+}
+
+/**
+ * Refuse a document without a value at a pointer.
+ *
+ * @param v {json.Value} the document
+ * @param ptr {string} a JSON Pointer to the value
+ * @throws {Error} kind "steam" when it is absent or null
+ * @internal
+ */
+func requireNode(v as json.Value, ptr as string) {
+    if (nodeKind($v, $ptr) == "missing") {
+        raiseShape($ptr, "is missing");
+    }
+}
+
+/**
+ * A JSON type as a message names it.
+ *
+ * @param kind {string} a type from `nodeKind`
+ * @return {string} "missing", or "of type" and the type
+ * @internal
+ */
+func shapeName(kind as string) {
+    if ($kind == "missing") {
+        return $kind;
+    }
+    return "of type " + $kind;
+}
+
+/**
  * Read a string out of a JSON document, defaulting to "". Steam sends ids
- * as numbers or strings, so a number or bool is stringified; an integer
- * keeps its digits whatever its size.
+ * as numbers or strings, so an integer reads as its digits, whatever its
+ * size.
  *
  * @param v {json.Value} the document
  * @param ptr {string} a JSON Pointer into it
  * @return {string} the value, or "" when absent or null
+ * @throws {Error} kind "steam" when it is neither a string nor an integer
  * @internal
  */
 func nodeString(v as json.Value, ptr as string) {
-    if (not json.has($v, $ptr)) {
-        return "";
-    }
-    def kind as string init json.typeOf($v, $ptr);
+    def kind as string init nodeKind($v, $ptr);
     match ($kind) {
         when "string" { return json.asString($v, $ptr); }
         when "int" { return json.encode(json.get($v, $ptr)); }
-        when "float" { return convert.toString(json.asFloat($v, $ptr)); }
-        when "bool" { return convert.toString(json.asBool($v, $ptr)); }
-        else { return ""; }
+        when "missing" { return ""; }
+        else { raiseShape($ptr, "is of type " + $kind + ", not a string"); }
     }
 }
 
 /**
- * Read an int out of a JSON document, defaulting to 0.
+ * Read a string that must be there.
  *
  * @param v {json.Value} the document
  * @param ptr {string} a JSON Pointer into it
- * @return {int} the value, or 0 when absent or not numeric
+ * @return {string} the value
+ * @throws {Error} as `nodeString`; kind "steam" when it is absent or null
+ * @internal
+ */
+func requireString(v as json.Value, ptr as string) {
+    requireNode($v, $ptr);
+    return nodeString($v, $ptr);
+}
+
+/**
+ * Read an int out of a JSON document, defaulting to 0. Steam writes some
+ * integers as strings.
+ *
+ * @param v {json.Value} the document
+ * @param ptr {string} a JSON Pointer into it
+ * @return {int} the value, or 0 when absent or null
+ * @throws {Error} kind "steam" when it is not a whole number, or does not fit
+ *         an int
  * @internal
  */
 func nodeInt(v as json.Value, ptr as string) {
-    if (not json.has($v, $ptr)) {
+    def kind as string init nodeKind($v, $ptr);
+    if ($kind == "missing") {
         return 0;
     }
-    def kind as string init json.typeOf($v, $ptr);
-    match ($kind) {
-        when "int" { return parseIntOrZero(json.encode(json.get($v, $ptr))); }
-        when "float" { return floatToIntOrZero(json.asFloat($v, $ptr)); }
-        when "bool" { return boolToInt(json.asBool($v, $ptr)); }
-        when "string" { return parseIntOrZero(json.asString($v, $ptr)); }
-        else { return 0; }
+    if ($kind == "float") {
+        def number as float init json.asFloat($v, $ptr);
+        try {
+            def whole as int init math.trunc($number);
+            if (convert.toFloat($whole) == $number) {
+                return $whole;
+            }
+        } catch (e) {
+            raiseShape($ptr, "does not fit an integer");
+        }
+        raiseShape($ptr, "is not a whole number");
+    }
+    if ($kind != "int" and $kind != "string") {
+        raiseShape($ptr, "is of type " + $kind + ", not a number");
+    }
+    if ($kind == "string" and not regex.matches('^-?[0-9]+$', json.asString($v, $ptr))) {
+        raiseShape($ptr, "is not a whole number");
+    }
+    try {
+        if ($kind == "int") {
+            return json.asInt($v, $ptr);
+        }
+        return convert.toInt(json.asString($v, $ptr));
+    } catch (e) {
+        raiseShape($ptr, "does not fit an integer");
     }
 }
 
 /**
- * Read a float out of a JSON document, defaulting to 0.0.
+ * Read an int that must be there.
  *
  * @param v {json.Value} the document
  * @param ptr {string} a JSON Pointer into it
- * @return {float} the value, or 0.0 when absent or not numeric
+ * @return {int} the value
+ * @throws {Error} as `nodeInt`; kind "steam" when it is absent or null
+ * @internal
+ */
+func requireInt(v as json.Value, ptr as string) {
+    requireNode($v, $ptr);
+    return nodeInt($v, $ptr);
+}
+
+/**
+ * Read a float out of a JSON document, defaulting to 0.0. Steam writes some
+ * numbers as strings.
+ *
+ * @param v {json.Value} the document
+ * @param ptr {string} a JSON Pointer into it
+ * @return {float} the value, or 0.0 when absent or null
+ * @throws {Error} kind "steam" when it is not a number a float holds
  * @internal
  */
 func nodeFloat(v as json.Value, ptr as string) {
-    if (not json.has($v, $ptr)) {
+    def kind as string init nodeKind($v, $ptr);
+    if ($kind == "missing") {
         return 0.0;
     }
-    def kind as string init json.typeOf($v, $ptr);
-    match ($kind) {
-        when "float" { return json.asFloat($v, $ptr); }
-        when "int" { return parseFloatOrZero(json.encode(json.get($v, $ptr))); }
-        when "string" { return parseFloatOrZero(json.asString($v, $ptr)); }
-        else { return 0.0; }
+    if ($kind == "float") {
+        return json.asFloat($v, $ptr);
     }
+    if ($kind != "int" and $kind != "string") {
+        raiseShape($ptr, "is of type " + $kind + ", not a number");
+    }
+    def text as string init nodeString($v, $ptr);
+    if (not regex.matches('^-?[0-9]+(\.[0-9]+)?([eE][+-]?[0-9]+)?$', $text)) {
+        raiseShape($ptr, "is not a number");
+    }
+    try {
+        return convert.toFloat($text);
+    } catch (e) {
+        raiseShape($ptr, "does not fit a float");
+    }
+}
+
+/**
+ * Read a float that must be there.
+ *
+ * @param v {json.Value} the document
+ * @param ptr {string} a JSON Pointer into it
+ * @return {float} the value
+ * @throws {Error} as `nodeFloat`; kind "steam" when it is absent or null
+ * @internal
+ */
+func requireFloat(v as json.Value, ptr as string) {
+    requireNode($v, $ptr);
+    return nodeFloat($v, $ptr);
 }
 
 /**
  * Read a bool out of a JSON document, defaulting to false. Steam writes
- * flags as `true`, `1` or `"1"` depending on the endpoint; all read as true.
+ * flags as `true`, `1` or `"1"` depending on the endpoint.
  *
  * @param v {json.Value} the document
  * @param ptr {string} a JSON Pointer into it
- * @return {bool} the flag, or false when absent
+ * @return {bool} the flag, or false when absent or null
+ * @throws {Error} kind "steam" when it is no flag
  * @internal
  */
 func nodeBool(v as json.Value, ptr as string) {
-    if (not json.has($v, $ptr)) {
+    def kind as string init nodeKind($v, $ptr);
+    if ($kind == "missing") {
         return false;
     }
-    def kind as string init json.typeOf($v, $ptr);
-    match ($kind) {
-        when "bool" { return json.asBool($v, $ptr); }
-        when "int" { return nodeString($v, $ptr) != "0"; }
-        when "string" { return truthyWord(json.asString($v, $ptr)); }
-        else { return false; }
+    if ($kind == "bool") {
+        return json.asBool($v, $ptr);
     }
+    if ($kind == "int" or $kind == "string") {
+        def word as string init strings.lower(nodeString($v, $ptr));
+        if (truthyWord($word)) {
+            return true;
+        }
+        if (lists.contains(["0", "false", "no", "off"], $word)) {
+            return false;
+        }
+    }
+    raiseShape($ptr, "is not a flag");
 }
 
 /**
- * Length of a JSON list, 0 when the pointer names anything else.
+ * Read a bool that must be there.
  *
  * @param v {json.Value} the document
  * @param ptr {string} a JSON Pointer into it
- * @return {int} the element count, or 0
+ * @return {bool} the flag
+ * @throws {Error} as `nodeBool`; kind "steam" when it is absent or null
+ * @internal
+ */
+func requireBool(v as json.Value, ptr as string) {
+    requireNode($v, $ptr);
+    return nodeBool($v, $ptr);
+}
+
+/**
+ * Length of a JSON list, 0 when it is absent.
+ *
+ * @param v {json.Value} the document
+ * @param ptr {string} a JSON Pointer into it
+ * @return {int} the element count
+ * @throws {Error} kind "steam" when the pointer names anything but a list
  * @internal
  */
 func nodeLength(v as json.Value, ptr as string) {
-    if (not json.has($v, $ptr)) {
+    def kind as string init nodeKind($v, $ptr);
+    if ($kind == "missing") {
         return 0;
     }
-    if (json.typeOf($v, $ptr) != "list") {
-        return 0;
+    if ($kind != "list") {
+        raiseShape($ptr, "is of type " + $kind + ", not a list");
     }
     return json.length($v, $ptr);
+}
+
+/**
+ * Escape a map key for use in a JSON Pointer.
+ *
+ * @param key {string} the key
+ * @return {string} the key with `~` as `~0` and `/` as `~1`
+ * @internal
+ */
+func pointerKey(key as string) {
+    return strings.replace(strings.replace($key, "~", "~0"), "/", "~1");
 }
 
 /**
@@ -1072,13 +1434,14 @@ func nodeItem(v as json.Value, ptr as string, index as int) {
  *
  * @param v {json.Value} the document
  * @param ptr {string} a JSON Pointer to the list
- * @return {list of string} the elements, stringified
+ * @return {list of string} the elements, integers as their digits
+ * @throws {Error} kind "steam" when an element is no string
  * @internal
  */
 func nodeStringList(v as json.Value, ptr as string) {
     def out as list of string init [];
     for (def i in 0..nodeLength($v, $ptr)) {
-        $out[] = nodeString($v, $ptr + "/" + convert.toString($i));
+        $out[] = requireString($v, $ptr + "/" + convert.toString($i));
     }
     return $out;
 }
@@ -1091,31 +1454,15 @@ func nodeStringList(v as json.Value, ptr as string) {
  * @param ptr {string} a JSON Pointer to the list
  * @param field {string} the field to collect from each element
  * @return {list of string} the collected values
+ * @throws {Error} kind "steam" when an element lacks the field
  * @internal
  */
 func nodeFieldList(v as json.Value, ptr as string, field as string) {
     def out as list of string init [];
     for (def i in 0..nodeLength($v, $ptr)) {
-        $out[] = nodeString($v, $ptr + "/" + convert.toString($i) + "/" + $field);
+        $out[] = requireString($v, $ptr + "/" + convert.toString($i) + "/" + $field);
     }
     return $out;
-}
-
-/**
- * Narrow a float to an int, answering 0 rather than throwing.
- * `convert.toInt` raises past the int64 range, which would otherwise abort
- * a whole struct fold over one bad field.
- *
- * @param value {float} the number to narrow
- * @return {int} the truncated value, or 0 when it does not fit
- * @internal
- */
-func floatToIntOrZero(value as float) {
-    try {
-        return math.trunc($value);
-    } catch (e) {
-        return 0;
-    }
 }
 
 /**

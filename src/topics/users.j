@@ -174,6 +174,7 @@ export func playerSummaries(c as Client, steamIds as list of string) as list of 
     requireKey($c, "reading player summaries");
     def params as map of string to string init {"steamids": joinSteamIds($steamIds, SUMMARY_BATCH)};
     def body as json.Value init apiGet($c, "ISteamUser", "GetPlayerSummaries", 2, $params);
+    requireObject($body, "/response");
     def out as list of PlayerSummary init [];
     for (def i in 0..nodeLength($body, "/response/players")) {
         $out[] = playerSummaryFrom(nodeItem($body, "/response/players", $i));
@@ -203,7 +204,9 @@ export func playerSummary(c as Client, steamId as string) as PlayerSummary {
 /**
  * Read an account's friend list.
  *
- * A private friend list comes back empty, not as an error.
+ * A private friend list, which Steam refuses with HTTP 401, comes back empty.
+ * Steam refuses an invalid key with the same status; any other keyed call
+ * tells the two apart.
  *
  * @param c {Client} an API client with a key
  * @param steamId {string} a Steam id in any notation
@@ -212,13 +215,39 @@ export func playerSummary(c as Client, steamId as string) as PlayerSummary {
  *                 a broken reply
  */
 export func friendList(c as Client, steamId as string) as list of Friend {
+    return friendListAt(API_BASE, $c, $steamId);
+}
+
+/**
+ * `friendList` against a given host.
+ *
+ * @param base {string} the host to talk to
+ * @param c {Client} an API client with a key
+ * @param steamId {string} a Steam id in any notation
+ * @return {list of Friend} the friends, empty for a private list
+ * @throws {Error} as `friendList`
+ * @internal
+ */
+func friendListAt(base as string, c as Client, steamId as string) {
     requireKey($c, "reading a friend list");
     def params as map of string to string init {
         "steamid": normalizeSteamId($steamId),
         "relationship": RELATIONSHIP_FRIEND
     };
-    def body as json.Value init apiGet($c, "ISteamUser", "GetFriendList", 1, $params);
     def out as list of Friend init [];
+    def body as json.Value;
+    try {
+        $body = apiGetAt($base, $c, "ISteamUser", "GetFriendList", 1, $params);
+    } catch (e) {
+        if ($e.kind == "steam" and $e.status == 401) {
+            return $out;
+        }
+        throw $e;
+    }
+    if (json.typeOf($body) == "map" and json.length($body) == 0) {
+        return $out;
+    }
+    requireObject($body, "/friendslist");
     for (def i in 0..nodeLength($body, "/friendslist/friends")) {
         $out[] = friendFrom(nodeItem($body, "/friendslist/friends", $i));
     }
@@ -278,23 +307,25 @@ export func resolveVanityUrl(c as Client, vanity as string) as string {
     requireKey($c, "resolving a vanity URL");
     def params as map of string to string init {"vanityurl": ensureText($vanity, "vanity name")};
     def body as json.Value init apiGet($c, "ISteamUser", "ResolveVanityURL", 1, $params);
-    if (nodeInt($body, "/response/success") != 1) {
+    if (requireInt($body, "/response/success") != 1) {
         return "";
     }
-    return nodeString($body, "/response/steamid");
+    return requireString($body, "/response/steamid");
 }
 
 /**
  * Resolve a Steam id in any notation, a vanity name or a pasted profile URL
- * to a 64-bit id. An id is converted locally; only a vanity name costs a
- * request, and only it needs a key. A URL's query and fragment are dropped.
+ * to a 64-bit id. An id, alone or in a `/profiles/<id>` URL, is converted
+ * locally; only a vanity name costs a request, and only it needs a key. A
+ * URL's query and fragment are dropped.
  *
  * @param c {Client} an API client; a key is needed for a vanity name
- * @param text {string} a Steam id in any notation, a vanity name or a
- *        `/id/<name>` profile URL
+ * @param text {string} a Steam id in any notation, a vanity name, or a
+ *        `/id/<name>` or `/profiles/<id>` profile URL
  * @return {string} the 64-bit id
- * @throws {Error} kind "steam" on blank text, when no account matches, on a
- *                 vanity name without a key, or on a broken reply
+ * @throws {Error} kind "steam" on blank text, on any other URL, when no
+ *                 account matches, on a vanity name without a key, or on a
+ *                 broken reply
  * @example
  *   def id as string init steam.resolveAccount($c, "gabelogannewell");
  */
@@ -302,6 +333,9 @@ export func resolveAccount(c as Client, text as string) as string {
     def raw as string init ensureText($text, "account");
     if (looksLikeSteamId($raw)) {
         return normalizeSteamId($raw);
+    }
+    if (strings.contains($raw, "/profiles/")) {
+        return normalizeSteamId(urlSegment($raw, "/profiles/"));
     }
     def resolved as string init resolveVanityUrl($c, vanitySegment($raw));
     if ($resolved == "") {
@@ -323,7 +357,7 @@ export func userGroups(c as Client, steamId as string) as list of string {
     requireKey($c, "reading group membership");
     def params as map of string to string init {"steamid": normalizeSteamId($steamId)};
     def body as json.Value init apiGet($c, "ISteamUser", "GetUserGroupList", 1, $params);
-    if (not nodeBool($body, "/response/success")) {
+    if (not requireBool($body, "/response/success")) {
         def none as list of string init [];
         return $none;
     }
@@ -405,7 +439,7 @@ export func isInGame(player as PlayerSummary) as bool {
  */
 func playerSummaryFrom(node as json.Value) {
     return PlayerSummary{
-        steamId: nodeString($node, "/steamid"),
+        steamId: requireString($node, "/steamid"),
         personaName: nodeString($node, "/personaname"),
         profileUrl: nodeString($node, "/profileurl"),
         avatar: nodeString($node, "/avatar"),
@@ -439,7 +473,7 @@ func playerSummaryFrom(node as json.Value) {
  */
 func friendFrom(node as json.Value) {
     return Friend{
-        steamId: nodeString($node, "/steamid"),
+        steamId: requireString($node, "/steamid"),
         relationship: nodeString($node, "/relationship"),
         friendSince: nodeInt($node, "/friend_since")
     };
@@ -456,7 +490,7 @@ func friendFrom(node as json.Value) {
  */
 func playerBanFrom(node as json.Value) {
     return PlayerBan{
-        steamId: nodeString($node, "/SteamId"),
+        steamId: requireString($node, "/SteamId"),
         communityBanned: nodeBool($node, "/CommunityBanned"),
         vacBanned: nodeBool($node, "/VACBanned"),
         vacBans: nodeInt($node, "/NumberOfVACBans"),
@@ -474,14 +508,33 @@ func playerBanFrom(node as json.Value) {
  *
  * @param text {string} a vanity name or a profile URL containing one
  * @return {string} the vanity segment
- * @throws {Error} kind "steam" when nothing is left after trimming
+ * @throws {Error} kind "steam" when nothing is left after trimming, or what
+ *                 is left cannot be a name because it holds a `/` or `:`
  * @internal
  */
 func vanitySegment(text as string) {
+    def name as string init ensureText(urlSegment($text, "/id/"), "vanity name");
+    if (strings.contains($name, "/") or strings.contains($name, ":")) {
+        raiseError("\"" + strings.trim($text) + "\" is not a Steam id, a vanity name, or a " +
+            "profile URL (/id/<name> or /profiles/<id>)");
+    }
+    return $name;
+}
+
+/**
+ * What follows a path marker in a pasted URL, without a `?query`, a
+ * `#fragment` and trailing slashes.
+ *
+ * @param text {string} a URL, or text without the marker
+ * @param marker {string} the path before the segment, e.g. "/id/"
+ * @return {string} the rest of the text
+ * @internal
+ */
+func urlSegment(text as string, marker as string) {
     def raw as string init strings.trim($text);
-    def marker as int init strings.indexOf($raw, "/id/");
-    if ($marker >= 0) {
-        $raw = $raw[$marker + 4..];
+    def start as int init strings.indexOf($raw, $marker);
+    if ($start >= 0) {
+        $raw = $raw[$start + len($marker)..];
     }
     for (def cut in ["?", "#"]) {
         def at as int init strings.indexOf($raw, $cut);
@@ -492,5 +545,5 @@ func vanitySegment(text as string) {
     while (strings.endsWith($raw, "/")) {
         $raw = $raw[..len($raw) - 1];
     }
-    return ensureText($raw, "vanity name");
+    return $raw;
 }

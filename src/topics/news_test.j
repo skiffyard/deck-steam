@@ -129,6 +129,26 @@ func testPlainTextCollapsesWhitespace() {
     testing.assertEqual(plainText(""), "");
 }
 
+func testPlainTextLimitsATagToItsSpan() {
+    def fits as string init "a " + strings.replicate("x", MARKUP_SPAN - 4);
+    testing.assertEqual(plainText("<" + $fits + ">end"), "end");
+    testing.assertEqual(plainText("<" + $fits + "x>end"), "<" + $fits + "x>end");
+}
+
+# Openers with no closing bracket cost no more than prose.
+func testPlainTextIsFastOnUnclosedTags() {
+    for (def opener in ["<a", "[b"]) {
+        def open as string init strings.replicate($opener, 20000);
+        def prose as string init strings.replicate("ab", 20000);
+        def began as time.Time init time.now();
+        testing.assertEqual(plainText($prose), $prose);
+        def plain as int init time.milliseconds(time.sub(time.now(), $began));
+        $began = time.now();
+        testing.assertEqual(plainText($open), $open);
+        testing.assertTrue(time.milliseconds(time.sub(time.now(), $began)) < 10 * $plain + 500);
+    }
+}
+
 func testTagName() {
     testing.assertEqual(tagName("br"), "br");
     testing.assertEqual(tagName("/P"), "p");

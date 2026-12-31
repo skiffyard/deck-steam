@@ -220,19 +220,56 @@ func testTypeLetterRoundTrip() {
     }
 }
 
-func testChatLettersAllMapToChat() {
-    # typeLetter only ever emits "T", so the round-trip test above never
-    # feeds "L" (lobby) or "c" (clan chat) back in - these do
+# "c" is a group's chat, "L" a lobby, "T" any other chat: one account type,
+# told apart by the instance.
+func testChatLettersSetTheirInstance() {
     for (def letter in ["T", "L", "c"]) {
-        testing.assertEqual(letterType($letter, "x"), ACCOUNT_CHAT);
+        def id as string init "[" + $letter + ":1:4]";
+        testing.assertEqual(parseSteamId(fromSteamId3($id)).accountType, ACCOUNT_CHAT);
+        testing.assertEqual(toSteamId3(fromSteamId3($id)), $id);
     }
-    testing.assertEqual(typeLetter(ACCOUNT_CHAT), "T");
-    testing.assertEqual(fromSteamId3("[L:1:4]"), fromSteamId3("[T:1:4]"));
+    testing.assertEqual(parseSteamId(fromSteamId3("[c:1:4]")).instance, 0x80000);
+    testing.assertEqual(parseSteamId(fromSteamId3("[L:1:4]")).instance, 0x40000);
+    testing.assertEqual(parseSteamId(fromSteamId3("[T:1:4]")).instance, 0);
+    testing.assertThrows("groupChatWithoutItsFlag", "steam");
+}
+
+func groupChatWithoutItsFlag() {
+    fromSteamId3("[c:1:4:1]");
+}
+
+func testToSteamId3KeepsTheInstance() {
+    for (def kind in [0, 1, 2, 3, 4, 5, 6, 7, 8, 10]) {
+        for (def instance in [0, 1, 2, 0x20000, 0x40000, 0x80000, 0xc0001]) {
+            def id as string init toSteamId64(SteamId{
+                id64: "",
+                universe: 1,
+                accountType: $kind,
+                instance: $instance,
+                accountId: 5
+            });
+            testing.assertEqual(fromSteamId3(toSteamId3($id)), $id);
+        }
+    }
+    testing.assertEqual(toSteamId3("90071996842377221"), "[A:1:5:1]");
+    testing.assertEqual(toSteamId3("90071992547409925"), "[A:1:5:0]");
+    testing.assertEqual(toSteamId3("76561193665298432"), "[U:1:0:0]");
+    testing.assertThrows("typeWithoutALetter", "steam");
+}
+
+func typeWithoutALetter() {
+    toSteamId3(toSteamId64(SteamId{
+        id64: "",
+        universe: 1,
+        accountType: 9,
+        instance: 0,
+        accountId: 5
+    }));
 }
 
 func testDefaultInstance() {
-    testing.assertEqual(defaultInstance(ACCOUNT_INDIVIDUAL), 1);
-    testing.assertEqual(defaultInstance(ACCOUNT_CLAN), 0);
+    testing.assertEqual(defaultInstance("U"), 1);
+    testing.assertEqual(defaultInstance("g"), 0);
 }
 
 # --- adversarial input: none of these may reach an uncaught [runtime] error,

@@ -43,6 +43,7 @@ without a key; the calls that need one throw before sending anything. The
 | `countryCode` | `withCountry` | storefront currency, availability, age rating |
 | `currency` | `withCurrency` | the wallet currency the market quotes |
 | `timeoutMs` | `withTimeout` | per-read idle timeout, 15000 ms by default |
+| `requestTimeoutMs` | `withRequestTimeout` | deadline of one whole call, retries and their waits included, 60000 ms by default |
 | `retries` / `backoffMs` | `withRetries` / `withBackoff` | retries of a 429 or 5xx: 2, from 500 ms |
 
 The backoff doubles per attempt, is raised to a numeric `Retry-After` when
@@ -51,10 +52,14 @@ more than the defaults:
 
 ```jennifer
 $c = steam.withRetries(steam.withBackoff($c, 3000), 4);
+$c = steam.withRequestTimeout($c, 180000);
 ```
 
+The waits count against `requestTimeoutMs`, so raise it with the retries, and
+for `appList` on a slow line, where one page is megabytes.
+
 `withTimeout($c, 0)` and `withBackoff($c, 0)` do not restore this deck's
-defaults. The bundled `http` module reads 0 as unset and applies its own:
+defaults (`withRequestTimeout($c, 0)` does). The bundled `http` module reads 0 as unset and applies its own:
 a 30000 ms timeout and a 250 ms backoff.
 
 ## Verbose mode
@@ -67,15 +72,17 @@ steam> GET https://api.steampowered.com/ISteamUser/GetPlayerSummaries/v2/?steami
 steam> GET https://store.steampowered.com/api/appdetails?appids=620&cc=DE&l=german
 ```
 
-`key`, `access_token`, `token` and `login_token` always print as
-`<redacted>`. The key is only ever sent to `api.steampowered.com`.
+The value of a parameter whose name contains `key`, `token`, `secret` or
+`password`, in any case, prints as `<redacted>`. The key is only ever sent to
+`api.steampowered.com`, and not with the keyless Workshop lookups; a redirect
+from there is not followed but thrown with its status.
 
 ## Errors
 
 Every failure is a `steam.SteamError` (kind `"steam"`), except the generic
 kinds: a reply body past the transport's cap or a JSON reply past the
 decoder's nesting cap is `Error{kind: "limit"}`, a reply that does not come
-within the timeout is kind `"timeout"`, a connection closed mid-reply kind
+within the idle timeout or the call's deadline is kind `"timeout"`, a connection closed mid-reply kind
 `"closed"`, a cancelled task kind `"cancelled"`, and a host that
 cannot be reached (refused, reset, unreachable, no DNS answer, a failed TLS
 handshake, closed before any reply), which is the transport's `net.NetError`
@@ -98,6 +105,11 @@ reply to a GET carries the status and the first 200 characters of the body,
 control characters as `?`; the two POST lookups translate the status instead:
 401 "the API key is missing or not valid", 403 "the key is valid but not
 allowed to read this profile", 429 "the key is being rate limited".
+
+A reply of another shape than the documented one (a list where an object
+belongs, a count that is no number, a required field missing) is a
+`SteamError` with status 0 that names the field as a JSON Pointer. A field
+Steam leaves out for a private profile reads as `""`, 0 or an empty list.
 
 ## Calling any method
 

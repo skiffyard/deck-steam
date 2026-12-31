@@ -68,13 +68,14 @@ export def struct LoginTokenStatus {
 export func gameServerAccounts(c as Client) as list of GameServerAccount {
     requireKey($c, "listing game server accounts");
     def body as json.Value init apiGet($c, "IGameServersService", "GetAccountList", 1, {});
+    requireObject($body, "/response");
     def out as list of GameServerAccount init [];
     for (def i in 0..nodeLength($body, "/response/servers")) {
         def node as json.Value init nodeItem($body, "/response/servers", $i);
         $out[] = GameServerAccount{
-            steamId: nodeString($node, "/steamid"),
+            steamId: requireString($node, "/steamid"),
             appId: nodeInt($node, "/appid"),
-            loginToken: nodeString($node, "/login_token"),
+            loginToken: requireString($node, "/login_token"),
             memo: nodeString($node, "/memo"),
             deleted: nodeBool($node, "/is_deleted"),
             expired: nodeBool($node, "/is_expired"),
@@ -102,6 +103,7 @@ export func gameServerInfo(c as Client, steamId as string) as GameServerInfo {
         "GetAccountPublicInfo",
         1,
         $params);
+    requireObject($body, "/response");
     return GameServerInfo{
         steamId: nodeString($body, "/response/steamid"),
         appId: nodeInt($body, "/response/appid")
@@ -124,6 +126,7 @@ export func queryLoginToken(c as Client, loginToken as string) as LoginTokenStat
         "login_token": ensureText($loginToken, "login token")
     };
     def body as json.Value init apiGet($c, "IGameServersService", "QueryLoginToken", 1, $params);
+    requireObject($body, "/response");
     return LoginTokenStatus{
         steamId: nodeString($body, "/response/steamid"),
         banned: nodeBool($body, "/response/is_banned"),

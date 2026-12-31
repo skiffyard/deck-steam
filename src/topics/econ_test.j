@@ -124,6 +124,74 @@ func testAssetPriceFromWithoutPrices() {
     testing.assertEqual(len(maps.keys($p.prices)), 0);
 }
 
+func testAssetPriceFromEscapesTheCurrencyKey() {
+    def p as AssetPrice init assetPriceFrom(json.decode('{"classid": "1", ' +
+        '"prices": {"USD": 5, "a/b": 7, "~x": 9, "": 3}}'));
+    testing.assertEqual($p.prices, {"USD": 5, "a/b": 7, "~x": 9, "": 3});
+    testing.assertThrows("pricesAsText", "steam");
+}
+
+func pricesAsText() {
+    assetPriceFrom(json.decode('{"classid": "1", "prices": "free"}'));
+}
+
+# One page of a GetTradeOffers reply: a sent offer `id`, then the cursor.
+func offerPage(id as int, next as int) {
+    return okAnswer('{"response": {"trade_offers_sent": [{"tradeofferid": "' +
+        convert.toString($id) + '", "trade_offer_state": 2}], "next_cursor": ' +
+        convert.toString($next) + '}}');
+}
+
+/**
+ * What `tradeOffers` makes of a server's pages.
+ *
+ * @param answers {list of string} the raw answers, one per request
+ * @return {map of string to string} "ids" and "requests", or "kind" of the error
+ */
+func offersOf(answers as list of string) {
+    def l as net.Listener init net.listen("127.0.0.1:0");
+    def t as task of list of string init serveEach($l, $answers);
+    def out as map of string to string init {};
+    try {
+        def ids as list of string init [];
+        for (def o in tradeOffersAt(
+            "http://" + net.address($l),
+            client("k"),
+            true,
+            true,
+            false).sent) {
+            $ids[] = $o.tradeOfferId;
+        }
+        $out["ids"] = strings.join($ids, ",");
+    } catch (e) {
+        $out["kind"] = $e.kind;
+    }
+    net.close($l);
+    $out["requests"] = strings.join(task.wait($t), "");
+    return $out;
+}
+
+func testTradeOffersReadsEveryPage() {
+    def got as map of string to string init offersOf([
+        offerPage(1, 77),
+        offerPage(2, 78),
+        offerPage(3, 0)
+    ]);
+    testing.assertEqual($got["ids"], "1,2,3");
+    testing.assertContains($got["requests"], "cursor=77");
+    testing.assertContains($got["requests"], "cursor=78");
+    # a cursor that does not move ends the list
+    testing.assertEqual(offersOf([offerPage(1, 77), offerPage(2, 77)])["ids"], "1,2");
+}
+
+func testTradeOffersStopsAtItsPageBudget() {
+    def pages as list of string init [];
+    for (def i in 1..TRADE_OFFER_PAGES + 1) {
+        $pages[] = offerPage($i, $i);
+    }
+    testing.assertEqual(offersOf($pages)["kind"], "limit");
+}
+
 func testEconCallsRefuseWithoutKey() {
     testing.assertThrows("keylessSummary", "steam");
     testing.assertThrows("keylessOffers", "steam");

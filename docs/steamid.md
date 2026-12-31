@@ -50,14 +50,18 @@ universe 1. `toSteamId2` throws for anything but a personal account: the
 notation cannot spell one.
 
 `[X:1:W]` names the type by letter, so a group is `[g:1:4]`. The brackets
-are optional on input, and a fourth field sets the instance.
+are optional on input, and a fourth field sets the instance. `c` is a group's
+chat, `L` a lobby and `T` any other chat: one account type, told apart by an
+instance flag. `toSteamId3` prints an instance other than the letter's default
+as the fourth field, and always for `M` and `A`, so the result reads back to
+the same id.
 
 ## User input
 
 `normalizeSteamId` throws on anything that is not an id; `looksLikeSteamId`
 is the test that does not. A vanity name is not an id and needs a request:
 `resolveAccount` takes an id in any notation, a vanity name or a pasted
-`https://steamcommunity.com/id/<name>/` and returns the id64, spending a
+`https://steamcommunity.com/id/<name>/` or `/profiles/<id>/` URL and returns the id64, spending a
 request only on the vanity case ([users](users.md#vanity-names)).
 
 ## URLs

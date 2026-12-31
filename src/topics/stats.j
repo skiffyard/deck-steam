@@ -42,11 +42,12 @@ export def struct PlayerAchievements {
  * One numeric statistic a game tracks per account.
  *
  * @field name {string} the stat's internal name
- * @field value {int} its current value for the account
+ * @field value {float} its current value for the account; a ratio or an
+ *        average has a fraction
  */
 export def struct StatValue {
     name as string,
-    value as int
+    value as float
 };
 
 /**
@@ -84,12 +85,12 @@ export def struct SchemaAchievement {
  *
  * @field name {string} the stable internal name
  * @field displayName {string} the localized label, "" when the game gives none
- * @field defaultValue {int} the value a fresh account starts at
+ * @field defaultValue {float} the value a fresh account starts at
  */
 export def struct SchemaStat {
     name as string,
     displayName as string,
-    defaultValue as int
+    defaultValue as float
 };
 
 /**
@@ -136,6 +137,7 @@ export func playerAchievements(c as Client, steamId as string, appId as int) as 
         "l": $c.language
     };
     def body as json.Value init apiGet($c, "ISteamUserStats", "GetPlayerAchievements", 1, $params);
+    requireObject($body, "/playerstats");
     if (not nodeBool($body, "/playerstats/success")) {
         raiseError("Steam will not report achievements for app " +
             convert.toString($appId) + ": " +
@@ -145,8 +147,8 @@ export func playerAchievements(c as Client, steamId as string, appId as int) as 
     for (def i in 0..nodeLength($body, "/playerstats/achievements")) {
         def node as json.Value init nodeItem($body, "/playerstats/achievements", $i);
         $out[] = Achievement{
-            apiName: nodeString($node, "/apiname"),
-            achieved: nodeBool($node, "/achieved"),
+            apiName: requireString($node, "/apiname"),
+            achieved: requireBool($node, "/achieved"),
             unlockTime: nodeInt($node, "/unlocktime"),
             name: nodeString($node, "/name"),
             description: nodeString($node, "/description")
@@ -178,12 +180,7 @@ export func userStats(c as Client, steamId as string, appId as int) as list of S
         "appid": convert.toString(ensureAppId($appId))
     };
     def body as json.Value init apiGet($c, "ISteamUserStats", "GetUserStatsForGame", 2, $params);
-    def out as list of StatValue init [];
-    for (def i in 0..nodeLength($body, "/playerstats/stats")) {
-        def node as json.Value init nodeItem($body, "/playerstats/stats", $i);
-        $out[] = StatValue{name: nodeString($node, "/name"), value: nodeInt($node, "/value")};
-    }
-    return $out;
+    return statValuesFrom($body);
 }
 
 /**
@@ -202,12 +199,13 @@ export func globalAchievementRarity(c as Client, appId as int) as list of Achiev
         "GetGlobalAchievementPercentagesForApp",
         2,
         $params);
+    requireObject($body, "/achievementpercentages");
     def out as list of AchievementRarity init [];
     for (def i in 0..nodeLength($body, "/achievementpercentages/achievements")) {
         def node as json.Value init nodeItem($body, "/achievementpercentages/achievements", $i);
         $out[] = AchievementRarity{
-            name: nodeString($node, "/name"),
-            percent: nodeFloat($node, "/percent")
+            name: requireString($node, "/name"),
+            percent: requireFloat($node, "/percent")
         };
     }
     return $out;
@@ -232,10 +230,7 @@ export func currentPlayers(c as Client, appId as int) as int {
         "GetNumberOfCurrentPlayers",
         1,
         $params);
-    if (nodeInt($body, "/response/result") != 1) {
-        raiseError("Steam reports no player count for app " + convert.toString($appId));
-    }
-    return nodeInt($body, "/response/player_count");
+    return playerCountFrom($body, $appId);
 }
 
 /**
@@ -317,6 +312,47 @@ export func rarest(
 }
 
 /**
+ * Fold a `GetUserStatsForGame` reply into structs.
+ *
+ * @param body {json.Value} the decoded response
+ * @return {list of StatValue} the statistics, empty for an empty reply
+ * @throws {Error} kind "steam" on a reply of another shape
+ * @internal
+ */
+func statValuesFrom(body as json.Value) {
+    def out as list of StatValue init [];
+    if (json.typeOf($body) == "map" and json.length($body) == 0) {
+        return $out;
+    }
+    requireObject($body, "/playerstats");
+    for (def i in 0..nodeLength($body, "/playerstats/stats")) {
+        def node as json.Value init nodeItem($body, "/playerstats/stats", $i);
+        $out[] = StatValue{
+            name: requireString($node, "/name"),
+            value: requireFloat($node, "/value")
+        };
+    }
+    return $out;
+}
+
+/**
+ * Read a `GetNumberOfCurrentPlayers` reply.
+ *
+ * @param body {json.Value} the decoded response
+ * @param appId {int} the game the request was for
+ * @return {int} the current player count
+ * @throws {Error} kind "steam" when Steam has no count, or on a reply of
+ *         another shape
+ * @internal
+ */
+func playerCountFrom(body as json.Value, appId as int) {
+    if (requireInt($body, "/response/result") != 1) {
+        raiseError("Steam reports no player count for app " + convert.toString($appId));
+    }
+    return requireInt($body, "/response/player_count");
+}
+
+/**
  * Fold a `GetSchemaForGame` reply into a struct.
  *
  * @param body {json.Value} the decoded response
@@ -325,12 +361,13 @@ export func rarest(
  * @internal
  */
 func gameSchemaFrom(body as json.Value, appId as int) {
+    requireObject($body, "/game");
     def achieved as list of SchemaAchievement init [];
     def base as string init "/game/availableGameStats";
     for (def i in 0..nodeLength($body, $base + "/achievements")) {
         def node as json.Value init nodeItem($body, $base + "/achievements", $i);
         $achieved[] = SchemaAchievement{
-            name: nodeString($node, "/name"),
+            name: requireString($node, "/name"),
             displayName: nodeString($node, "/displayName"),
             description: nodeString($node, "/description"),
             hidden: nodeBool($node, "/hidden"),
@@ -342,9 +379,9 @@ func gameSchemaFrom(body as json.Value, appId as int) {
     for (def i in 0..nodeLength($body, $base + "/stats")) {
         def node as json.Value init nodeItem($body, $base + "/stats", $i);
         $counters[] = SchemaStat{
-            name: nodeString($node, "/name"),
+            name: requireString($node, "/name"),
             displayName: nodeString($node, "/displayName"),
-            defaultValue: nodeInt($node, "/defaultvalue")
+            defaultValue: nodeFloat($node, "/defaultvalue")
         };
     }
     return GameSchema{

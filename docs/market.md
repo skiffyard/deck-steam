@@ -63,9 +63,11 @@ handful of items:
 ```jennifer
 $c = steam.withRetries($c, 4);
 $c = steam.withBackoff($c, 3000);
+$c = steam.withRequestTimeout($c, 180000);
 ```
 
-Retries honour `Retry-After` up to 30 s each. A few hundred items still
+Retries honour `Retry-After` up to 30 s each, within the call's
+`requestTimeoutMs`. A few hundred items still
 need a slow loop and a cache.
 
 `found` is false when the market has no price for the item. A thinly traded

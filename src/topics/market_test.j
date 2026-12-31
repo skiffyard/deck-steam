@@ -81,6 +81,15 @@ func testMarketPriceFromFailure() {
     testing.assertEqual($q.volume, 0);
 }
 
+func testMarketPriceFromWithoutAPrice() {
+    testing.assertFalse(marketPriceFrom(json.decode('{"success": true}')).found);
+    testing.assertThrows("quoteWithoutSuccess", "steam");
+}
+
+func quoteWithoutSuccess() {
+    marketPriceFrom(json.decode('{"lowest_price": "$1.99"}'));
+}
+
 func testMarketListingUrl() {
     testing.assertEqual(
         marketListingUrl(730, "AK-47 | Redline (Field-Tested)"),

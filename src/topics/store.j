@@ -312,7 +312,7 @@ export func packageDetails(c as Client, packageId as int) as PackageDetails {
         PACKAGEDETAILS_PATH,
         {"packageids": convert.toString($packageId), "cc": $c.countryCode, "l": $c.language});
     def slot as string init "/" + convert.toString($packageId);
-    if (not nodeBool($body, $slot + "/success")) {
+    if (not requireBool($body, $slot + "/success")) {
         raiseError("the storefront has no record of package " +
             convert.toString($packageId) + " in country " + $c.countryCode);
     }
@@ -394,7 +394,7 @@ export func discountLabel(price as Price) as string {
  * @param body {json.Value} the decoded reply
  * @param slot {string} a JSON Pointer to the record
  * @return {json.Value} the data
- * @throws {Error} kind "steam" when the record has none
+ * @throws {Error} kind "steam" when the record has none, or it is no object
  * @internal
  */
 func storeData(body as json.Value, slot as string) {
@@ -402,6 +402,7 @@ func storeData(body as json.Value, slot as string) {
     if ($kind == "missing" or $kind == "null") {
         raiseError("the storefront answered " + $slot[1..] + " without its data");
     }
+    requireObject($body, $slot + "/data");
     return json.get($body, $slot + "/data");
 }
 
@@ -420,7 +421,7 @@ func fetchAppRecord(c as Client, appId as int) {
         APPDETAILS_PATH,
         {"appids": convert.toString($appId), "cc": $c.countryCode, "l": $c.language});
     def slot as string init "/" + convert.toString($appId);
-    if (not nodeBool($body, $slot + "/success")) {
+    if (not requireBool($body, $slot + "/success")) {
         return StoreRecord{found: false, data: json.map()};
     }
     return StoreRecord{found: true, data: storeData($body, $slot)};
@@ -451,11 +452,11 @@ func noRecordMessage(c as Client, appId as int) {
 func appDetailsFrom(data as json.Value, appId as int) {
     def dlcIds as list of int init [];
     for (def i in 0..nodeLength($data, "/dlc")) {
-        $dlcIds[] = nodeInt($data, "/dlc/" + convert.toString($i));
+        $dlcIds[] = requireInt($data, "/dlc/" + convert.toString($i));
     }
     return AppDetails{
         appId: $appId,
-        name: nodeString($data, "/name"),
+        name: requireString($data, "/name"),
         kind: nodeString($data, "/type"),
         requiredAge: nodeInt($data, "/required_age"),
         isFree: nodeBool($data, "/is_free"),
@@ -493,11 +494,11 @@ func packageDetailsFrom(data as json.Value, packageId as int) {
     def contents as list of App init [];
     for (def i in 0..nodeLength($data, "/apps")) {
         def node as json.Value init nodeItem($data, "/apps", $i);
-        $contents[] = App{appId: nodeInt($node, "/id"), name: nodeString($node, "/name")};
+        $contents[] = App{appId: requireInt($node, "/id"), name: nodeString($node, "/name")};
     }
     return PackageDetails{
         packageId: $packageId,
-        name: nodeString($data, "/name"),
+        name: requireString($data, "/name"),
         pageImage: nodeString($data, "/page_image"),
         apps: $contents,
         price: priceFrom($data, "/price"),
@@ -515,9 +516,16 @@ func packageDetailsFrom(data as json.Value, packageId as int) {
  * @param node {json.Value} the enclosing document
  * @param ptr {string} JSON Pointer to the price object
  * @return {Price} the folded price
+ * @throws {Error} kind "steam" on a price object without its amount
  * @internal
  */
 func priceFrom(node as json.Value, ptr as string) {
+    if (nodeKind($node, $ptr + "/final") == "missing") {
+        if (json.typeOf($node, $ptr) == "map") {
+            raiseShape($ptr + "/final", "is missing");
+        }
+        return emptyPrice();
+    }
     return Price{
         currency: nodeString($node, $ptr + "/currency"),
         initial: nodeInt($node, $ptr + "/initial"),
@@ -591,7 +599,7 @@ func featuredListFrom(body as json.Value, ptr as string) {
     for (def i in 0..nodeLength($body, $ptr)) {
         def node as json.Value init nodeItem($body, $ptr, $i);
         $out[] = FeaturedApp{
-            appId: nodeInt($node, "/id"),
+            appId: requireInt($node, "/id"),
             name: nodeString($node, "/name"),
             discounted: nodeBool($node, "/discounted"),
             discountPercent: nodeInt($node, "/discount_percent"),

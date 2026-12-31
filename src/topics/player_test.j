@@ -98,10 +98,43 @@ func testPlaytimeHours() {
 
 func testGameIconUrl() {
     testing.assertEqual(
-        gameIconUrl(440, "abc"),
-        "https://cdn.akamai.steamstatic.com/steamcommunity/public/images/apps/440/abc.jpg");
+        gameIconUrl(440, "e3f595a92552da3d664ad00277fad2107345f743"),
+        "https://cdn.akamai.steamstatic.com/steamcommunity/public/images/apps/440/" +
+            "e3f595a92552da3d664ad00277fad2107345f743.jpg");
     testing.assertEqual(gameIconUrl(440, "  "), "");
     testing.assertThrows("iconForBadApp", "steam");
+    testing.assertThrows("iconOutsideItsPath", "steam");
+    testing.assertThrows("iconOfAShortHash", "steam");
+}
+
+func iconOutsideItsPath() {
+    gameIconUrl(1, "../../x?y");
+}
+
+func iconOfAShortHash() {
+    gameIconUrl(1, "e3f595a9");
+}
+
+func testSteamLevelFrom() {
+    testing.assertEqual(steamLevelFrom(json.decode('{"response": {"player_level": 7}}')), 7);
+    # hidden
+    testing.assertEqual(steamLevelFrom(json.decode('{"response": {}}')), 0);
+    for (def bad in [
+        '{"response": {"player_level": true}}',
+        '{"response": {"player_level": "12abc"}}',
+        '{"response": {"player_level": [7]}}',
+        '{"response": {"player_level": 99999999999999999999}}',
+        '{"response": []}',
+        '{"error": "internal"}',
+        "null"
+    ]) {
+        try {
+            steamLevelFrom(json.decode($bad));
+            throw Error{kind: "missed", message: $bad};
+        } catch (e) {
+            testing.assertEqual($e.kind, "steam");
+        }
+    }
 }
 
 func iconForBadApp() {

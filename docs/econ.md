@@ -31,7 +31,9 @@ for (def o in $t.received) {
 }
 ```
 
-`activeOnly` skips settled offers; the full history gets long. At least one
+`activeOnly` skips settled offers; the full history gets long. Steam answers it
+in pages, each a request; past `TRADE_OFFER_PAGES` (100) pages the call throws
+kind `"limit"`. At least one
 of `getSent` and `getReceived` must be true.
 
 Steam™ names the other party by 32-bit account id; the deck widens it to an

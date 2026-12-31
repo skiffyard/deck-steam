@@ -71,6 +71,10 @@ export def const ACCOUNT_CHAT as int init 8;
  */
 export def const ACCOUNT_ANON_USER as int init 10;
 
+# Instance flags of a chat id: a group's chat room, a lobby.
+def const CHAT_CLAN as int init 0x80000;
+def const CHAT_LOBBY as int init 0x40000;
+
 /**
  * The fields of a 64-bit Steam id. `parseSteamId` and `toSteamId64` convert
  * between the two without loss.
@@ -214,17 +218,28 @@ export func toSteamId2(id64 as string) as string {
 
 /**
  * Render a 64-bit id in the modern `[U:1:W]` form, as `status` prints it.
- * The letter names the account type: a group renders as `[g:1:W]`.
+ * The letter names the account type: a group renders as `[g:1:W]`, a
+ * group's chat as `[c:1:W]`, a lobby as `[L:1:W]`. An instance other than
+ * the letter's default follows as a fourth field, always for a multiseat
+ * account and an anonymous game server.
  *
  * @param id64 {string} any 64-bit Steam id
  * @return {string} e.g. "[U:1:22202]"
- * @throws {Error} kind "steam" when the text is not a 64-bit Steam id
+ * @throws {Error} kind "steam" when the text is not a 64-bit Steam id, or
+ *                 its account type (9) has no letter
  */
 export func toSteamId3(id64 as string) as string {
     def parts as SteamId init parseSteamId($id64);
-    return "[" + typeLetter($parts.accountType) + ":" +
-        convert.toString($parts.universe) + ":" +
-        convert.toString($parts.accountId) + "]";
+    def letter as string init typeLetter($parts.accountType);
+    if ($parts.accountType == ACCOUNT_CHAT) {
+        $letter = chatLetter($parts.instance);
+    }
+    def text as string init "[" + $letter + ":" + convert.toString($parts.universe) + ":" +
+        convert.toString($parts.accountId);
+    if ($letter == "A" or $letter == "M" or $parts.instance != defaultInstance($letter)) {
+        $text = $text + ":" + convert.toString($parts.instance);
+    }
+    return $text + "]";
 }
 
 /**
@@ -266,11 +281,13 @@ export func fromSteamId2(text as string) as string {
 
 /**
  * Read a modern `[U:1:W]` id into a 64-bit id. The brackets are optional;
- * a trailing instance (`[U:1:W:2]`) is honoured.
+ * a trailing instance (`[U:1:W:2]`) is honoured. `c` and `L` set the
+ * instance flag of a group chat or a lobby.
  *
  * @param text {string} the modern form
  * @return {string} the 17-digit decimal id
- * @throws {Error} kind "steam" when the text is not in that form
+ * @throws {Error} kind "steam" when the text is not in that form, or the
+ *                 instance of a `c` or `L` id lacks its flag
  */
 export func fromSteamId3(text as string) as string {
     def raw as string init strings.trim($text);
@@ -285,9 +302,13 @@ export func fromSteamId3(text as string) as string {
     def kind as int init letterType($fields[0], $raw);
     def universe as int init requireNumber($fields[1], "universe", $raw);
     def account as int init requireNumber($fields[2], "account id", $raw);
-    def instance as int init defaultInstance($kind);
+    def instance as int init defaultInstance(strings.trim($fields[0]));
     if (len($fields) == 4) {
         $instance = requireNumber($fields[3], "instance", $raw);
+        def flag as int init chatFlag(strings.trim($fields[0]));
+        if (($instance & $flag) != $flag) {
+            raiseError("the instance of \"" + $raw + "\" lacks the flag its letter stands for");
+        }
     }
     return toSteamId64(SteamId{
         id64: "",
@@ -501,6 +522,7 @@ func requireNumber(text as string, what as string, whole as string) {
  *
  * @param accountType {int} the type bits
  * @return {string} the one-character tag
+ * @throws {Error} kind "steam" for type 9, which has none
  * @internal
  */
 func typeLetter(accountType as int) {
@@ -515,8 +537,25 @@ func typeLetter(accountType as int) {
         when 7 { return "g"; }
         when 8 { return "T"; }
         when 10 { return "a"; }
-        else { return "i"; }
+        else { raiseError("a " + accountTypeName($accountType) + " id has no [X:1:W] form"); }
     }
+}
+
+/**
+ * The `[X:1:W]` letter of a chat id.
+ *
+ * @param instance {int} the instance bits
+ * @return {string} "c" for a group's chat, "L" for a lobby, "T" otherwise
+ * @internal
+ */
+func chatLetter(instance as int) {
+    if (($instance & CHAT_CLAN) != 0) {
+        return "c";
+    }
+    if (($instance & CHAT_LOBBY) != 0) {
+        return "L";
+    }
+    return "T";
 }
 
 /**
@@ -545,15 +584,31 @@ func letterType(letter as string, whole as string) {
 }
 
 /**
- * The instance bits an account type carries by default.
+ * The instance bits a `[X:1:W]` letter stands for without a fourth field.
  *
- * @param accountType {int} the type bits
- * @return {int} 1 for a desktop personal account, 0 otherwise
+ * @param letter {string} the one-character tag
+ * @return {int} 1 for a personal or multiseat account, the flag of a group
+ *         chat or lobby, 0 otherwise
  * @internal
  */
-func defaultInstance(accountType as int) {
-    if ($accountType == ACCOUNT_INDIVIDUAL or $accountType == ACCOUNT_MULTISEAT) {
-        return 1;
+func defaultInstance(letter as string) {
+    match ($letter) {
+        when "U", "M" { return 1; }
+        else { return chatFlag($letter); }
     }
-    return 0;
+}
+
+/**
+ * The instance flag a chat letter stands for.
+ *
+ * @param letter {string} the one-character tag
+ * @return {int} the flag of "c" or "L", 0 for any other letter
+ * @internal
+ */
+func chatFlag(letter as string) {
+    match ($letter) {
+        when "c" { return CHAT_CLAN; }
+        when "L" { return CHAT_LOBBY; }
+        else { return 0; }
+    }
 }

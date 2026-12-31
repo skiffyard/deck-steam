@@ -210,11 +210,15 @@ export func parseCount(text as string) as int {
  * Fold a `priceoverview` reply into a struct.
  *
  * @param body {json.Value} the decoded reply
- * @return {MarketPrice} the folded quote
+ * @return {MarketPrice} the folded quote, `found` false without any price
+ * @throws {Error} kind "steam" on a reply of another shape
  * @internal
  */
 func marketPriceFrom(body as json.Value) {
-    if (not nodeBool($body, "/success")) {
+    def ok as bool init requireBool($body, "/success");
+    def lowest as string init nodeString($body, "/lowest_price");
+    def median as string init nodeString($body, "/median_price");
+    if (not $ok or $lowest == "" and $median == "") {
         return MarketPrice{
             found: false,
             lowestPrice: "",
@@ -224,8 +228,6 @@ func marketPriceFrom(body as json.Value) {
             volume: 0
         };
     }
-    def lowest as string init nodeString($body, "/lowest_price");
-    def median as string init nodeString($body, "/median_price");
     return MarketPrice{
         found: true,
         lowestPrice: $lowest,

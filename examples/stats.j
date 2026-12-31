@@ -53,5 +53,5 @@ for (def a in steam.lockedAchievements($record.achievements)) {
 }
 
 for (def s in steam.userStats($c, $id, $appId)) {
-    io.printf("  stat %s|pad=32 %d\n", $s.name, $s.value);
+    io.printf("  stat %s|pad=32 %v\n", $s.name, $s.value);
 }

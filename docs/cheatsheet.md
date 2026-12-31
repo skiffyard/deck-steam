@@ -14,7 +14,8 @@ deadline `"timeout"`, a connection closed mid-reply `"closed"`, a cancelled
 task `"cancelled"`, and a host that cannot be reached `net.NetError` (kind
 `"net"`).
 Each call that takes a `Client`
-also throws on a transport failure or a non-JSON reply; the Notes column
+also throws on a transport failure, a non-JSON reply or a reply of another
+shape; the Notes column
 lists the other conditions. Arguments are checked before any request.
 
 ## Which calls need a key
@@ -39,12 +40,13 @@ helpers make no request.
 
 | Function | Returns | Notes |
 | -------- | ------- | ----- |
-| `client(apiKey)` | `Client` | key trimmed; English, US, USD, 15000 ms timeout, 2 retries, 500 ms backoff; `STEAM_VERBOSE` = 1, true, yes or on sets `verbose` |
+| `client(apiKey)` | `Client` | key trimmed; English, US, USD, 15000 ms idle timeout, 60000 ms per call, 2 retries, 500 ms backoff; `STEAM_VERBOSE` = 1, true, yes or on sets `verbose` |
 | `clientFromEnv()` | `Client` | `client(STEAM_API_KEY)`, then `STEAM_LANGUAGE` and `STEAM_COUNTRY` when not blank; throws when `STEAM_COUNTRY` is not two letters |
 | `withLanguage(c, language)` | `Client` | lowercased; throws when blank |
 | `withCountry(c, countryCode)` | `Client` | uppercased; throws unless two letters |
 | `withCurrency(c, currency)` | `Client` | a `CURRENCY_*` id; throws unless positive |
 | `withTimeout(c, timeoutMs)` | `Client` | idle timeout per read; 0 means http's 30000 ms, not `DEFAULT_TIMEOUT_MS`; throws when negative |
+| `withRequestTimeout(c, requestTimeoutMs)` | `Client` | deadline of one whole call, redirects, retries and waits included; past it kind `"timeout"`; 0 means `DEFAULT_REQUEST_TIMEOUT_MS`; throws when negative or above 9223372036854 |
 | `withRetries(c, retries)` | `Client` | retries of a 429 or 5xx; 0 disables; throws when negative |
 | `withBackoff(c, backoffMs)` | `Client` | first retry delay, doubled per attempt, raised to a numeric `Retry-After`, capped at 30 s; 0 means http's 250 ms, not `DEFAULT_BACKOFF_MS`; throws when negative |
 | `setVerbose(c, enabled)` | `Client` | print each request before sending it |
@@ -54,8 +56,9 @@ helpers make no request.
 
 Builders return a copy: `$c = steam.withCountry($c, "DE");`.
 
-Verbose output, one line per request. `key`, `access_token`, `token` and
-`login_token` print as `<redacted>`:
+Verbose output, one line per request. The value of a parameter whose name
+contains `key`, `token`, `secret` or `password`, in any case, prints as
+`<redacted>`:
 
 ```
 steam> GET https://api.steampowered.com/ISteamUser/GetPlayerSummaries/v2/?steamids=76561197960287930&key=<redacted>
@@ -69,6 +72,7 @@ steam> POST https://api.steampowered.com/ISteamRemoteStorage/GetPublishedFileDet
 | `COMMUNITY_BASE` | `"https://steamcommunity.com"` | community host (profiles, market, Workshop) |
 | `MEDIA_BASE` | `"https://cdn.akamai.steamstatic.com"` | artwork host |
 | `DEFAULT_TIMEOUT_MS` | `15000` | a new client's idle timeout |
+| `DEFAULT_REQUEST_TIMEOUT_MS` | `60000` | a new client's deadline for one whole call |
 | `DEFAULT_RETRIES` | `2` | a new client's retry budget |
 | `DEFAULT_BACKOFF_MS` | `500` | a new client's first retry delay |
 | `MAX_RESPONSE_BYTES` | `33554432` | body cap (32 MiB) |
@@ -101,7 +105,8 @@ Every error of kind `"steam"`.
 | `language as string` | `l` / `language` parameter, e.g. "english" |
 | `countryCode as string` | storefront country, e.g. "US" |
 | `currency as int` | wallet currency id for market prices |
-| `timeoutMs as int` | idle timeout in milliseconds |
+| `timeoutMs as int` | idle timeout per read in milliseconds |
+| `requestTimeoutMs as int` | deadline of one whole call in milliseconds, 0 for the default |
 | `retries as int` | retry budget for a 429 or 5xx |
 | `backoffMs as int` | first retry delay in milliseconds |
 | `verbose as bool` | print requests |
@@ -119,9 +124,9 @@ Every `steamId` argument in the deck accepts all three notations.
 | `looksLikeSteamId(text)` | `bool` | `normalizeSteamId` would accept it |
 | `normalizeSteamId(text)` | `string` | any notation to the id64; throws when none fits |
 | `toSteamId2(id64)` | `string` | `"STEAM_1:0:11101"`; throws for a non-personal account |
-| `toSteamId3(id64)` | `string` | `"[U:1:22202]"`; a group is `[g:1:W]` |
+| `toSteamId3(id64)` | `string` | `"[U:1:22202]"`; a group is `[g:1:W]`, a group chat `[c:1:W]`, a lobby `[L:1:W]`; an instance other than the letter's default is a fourth field; throws for account type 9 |
 | `fromSteamId2(text)` | `string` | `STEAM_0` reads as universe 1 |
-| `fromSteamId3(text)` | `string` | brackets optional; honours `[U:1:W:instance]` |
+| `fromSteamId3(text)` | `string` | brackets optional; honours `[U:1:W:instance]`; throws when the instance of a `c` or `L` id lacks its flag |
 | `accountId(id64)` | `int` | the 32-bit account number ("friend id") |
 | `steamId64FromAccountId(account)` | `string` | personal account; throws outside 1 to 4294967295 |
 | `profileUrl(id64)` | `string` | `https://steamcommunity.com/profiles/<id64>`; any notation |
@@ -166,11 +171,11 @@ steam.accountTypeName(steam.parseSteamId("103582791429521412").accountType);   #
 | -------- | ------- | ----- |
 | `playerSummaries(c, steamIds)` | `list of PlayerSummary` | 1 to 100 ids; unknown accounts are left out |
 | `playerSummary(c, steamId)` | `PlayerSummary` | throws when the account is unknown |
-| `friendList(c, steamId)` | `list of Friend` | oldest first; empty when private |
+| `friendList(c, steamId)` | `list of Friend` | oldest first; empty when private (HTTP 401) |
 | `playerBans(c, steamIds)` | `list of PlayerBan` | 1 to 100 ids |
 | `playerBan(c, steamId)` | `PlayerBan` | throws when there is no record |
 | `resolveVanityUrl(c, vanity)` | `string` | id64, "" when no profile has the name |
-| `resolveAccount(c, text)` | `string` | id in any notation, vanity name or `/id/<name>` URL; only a vanity name costs a request; throws when nothing matches |
+| `resolveAccount(c, text)` | `string` | id in any notation, vanity name, `/id/<name>` or `/profiles/<id>` URL; only a vanity name costs a request; throws on any other URL and when nothing matches |
 | `userGroups(c, steamId)` | `list of string` | group id64s; empty when private |
 | `personaStateName(state)` | `string` | "offline", "online", "busy", ...; "unknown" otherwise |
 | `visibilityName(visibility)` | `string` | "private", "friends only", "public"; "unknown" otherwise |
@@ -262,7 +267,7 @@ back empty, not as an error.
 | `totalPlaytime(games)` | `int` | sum of `playtimeForever`, minutes |
 | `mostPlayed(games, count)` | `list of OwnedGame` | longest `playtimeForever` first; throws unless `count` is positive |
 | `unplayed(games)` | `list of OwnedGame` | zero `playtimeForever` |
-| `gameIconUrl(appId, iconHash)` | `string` | "" for an empty hash |
+| `gameIconUrl(appId, iconHash)` | `string` | "" for an empty hash; throws unless it is 40 lowercase hex digits |
 
 ### `OwnedGame`
 
@@ -348,7 +353,7 @@ back empty, not as an error.
 | Field | Meaning |
 | ----- | ------- |
 | `name as string` | internal name |
-| `value as int` | current value |
+| `value as float` | current value |
 
 ### `AchievementRarity`
 
@@ -374,7 +379,7 @@ back empty, not as an error.
 | ----- | ------- |
 | `name as string` | internal name |
 | `displayName as string` | localized label, "" when none |
-| `defaultValue as int` | starting value |
+| `defaultValue as float` | starting value |
 
 ### `GameSchema`
 
@@ -721,7 +726,7 @@ confirmation flow.
 | Function | Returns | Notes |
 | -------- | ------- | ----- |
 | `tradeOffersSummary(c, timeCutoff)` | `TradeOffersSummary` | counts only; `timeCutoff` 0 counts everything; throws when negative |
-| `tradeOffers(c, getSent, getReceived, activeOnly)` | `TradeOffers` | throws when both directions are false |
+| `tradeOffers(c, getSent, getReceived, activeOnly)` | `TradeOffers` | reads every page; throws when both directions are false, kind `"limit"` when offers remain after `TRADE_OFFER_PAGES` pages |
 | `tradeOffer(c, tradeOfferId)` | `TradeOffer` | throws on a non-numeric id or an offer the key cannot see |
 | `assetPrices(c, appId)` | `list of AssetPrice` | throws when the game has no item store |
 | `tradeOfferStateName(state)` | `string` | states 1-11, "unknown" otherwise |
@@ -735,6 +740,7 @@ confirmation flow.
 | `TRADE_CANCELED` | `6` | withdrawn by the sender |
 | `TRADE_DECLINED` | `7` | turned down by the recipient |
 | `TRADE_IN_ESCROW` | `11` | accepted, items in escrow |
+| `TRADE_OFFER_PAGES` | `100` | the most pages `tradeOffers` reads |
 
 ### `TradeAsset`
 

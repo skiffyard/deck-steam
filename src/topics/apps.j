@@ -228,7 +228,7 @@ export func upToDateCheck(c as Client, appId as int, version as int) as VersionC
     };
     def body as json.Value init apiGet($c, "ISteamApps", "UpToDateCheck", 1, $params);
     return VersionCheck{
-        upToDate: nodeBool($body, "/response/up_to_date"),
+        upToDate: requireBool($body, "/response/up_to_date"),
         versionIsListable: nodeBool($body, "/response/version_is_listable"),
         requiredVersion: nodeInt($body, "/response/required_version"),
         message: nodeString($body, "/response/message")
@@ -242,16 +242,13 @@ export func upToDateCheck(c as Client, appId as int, version as int) as VersionC
  * @param c {Client} an API client, with or without a key
  * @param address {string} an IP address, optionally with `:port`
  * @return {list of GameServer} the servers Steam knows there
- * @throws {Error} kind "steam" on a blank address or a broken reply
+ * @throws {Error} kind "steam" on a blank address, one Steam refuses, or a
+ *                 broken reply
  */
 export func serversAtAddress(c as Client, address as string) as list of GameServer {
     def params as map of string to string init {"addr": ensureText($address, "server address")};
     def body as json.Value init apiGet($c, "ISteamApps", "GetServersAtAddress", 1, $params);
-    def out as list of GameServer init [];
-    for (def i in 0..nodeLength($body, "/response/servers")) {
-        $out[] = gameServerFrom(nodeItem($body, "/response/servers", $i));
-    }
-    return $out;
+    return gameServersFrom($body, $params["addr"]);
 }
 
 /**
@@ -264,7 +261,7 @@ export func serversAtAddress(c as Client, address as string) as list of GameServ
 export func serverInfo(c as Client) as ServerInfo {
     def body as json.Value init apiGet($c, "ISteamWebAPIUtil", "GetServerInfo", 1, {});
     return ServerInfo{
-        serverTime: nodeInt($body, "/servertime"),
+        serverTime: requireInt($body, "/servertime"),
         serverTimeString: nodeString($body, "/servertimestring")
     };
 }
@@ -279,15 +276,16 @@ export func serverInfo(c as Client) as ServerInfo {
  */
 export func supportedApiList(c as Client) as list of ApiMethod {
     def body as json.Value init apiGet($c, "ISteamWebAPIUtil", "GetSupportedAPIList", 1, {});
+    requireObject($body, "/apilist");
     def out as list of ApiMethod init [];
     for (def i in 0..nodeLength($body, "/apilist/interfaces")) {
         def base as string init "/apilist/interfaces/" + convert.toString($i);
-        def name as string init nodeString($body, $base + "/name");
+        def name as string init requireString($body, $base + "/name");
         for (def j in 0..nodeLength($body, $base + "/methods")) {
             def mptr as string init $base + "/methods/" + convert.toString($j);
             $out[] = ApiMethod{
                 interfaceName: $name,
-                name: nodeString($body, $mptr + "/name"),
+                name: requireString($body, $mptr + "/name"),
                 version: nodeInt($body, $mptr + "/version"),
                 httpMethod: nodeString($body, $mptr + "/httpmethod"),
                 parameters: nodeFieldList($body, $mptr + "/parameters", "name")
@@ -353,16 +351,39 @@ func appImageUrl(appId as int, file as string) {
  * @internal
  */
 func appListPageFrom(body as json.Value) {
+    requireObject($body, "/response");
     def apps as list of App init [];
     for (def i in 0..nodeLength($body, "/response/apps")) {
         def node as json.Value init nodeItem($body, "/response/apps", $i);
-        $apps[] = App{appId: nodeInt($node, "/appid"), name: nodeString($node, "/name")};
+        $apps[] = App{appId: requireInt($node, "/appid"), name: nodeString($node, "/name")};
     }
     return AppListPage{
         apps: $apps,
         lastAppId: nodeInt($body, "/response/last_appid"),
         haveMore: nodeBool($body, "/response/have_more_results")
     };
+}
+
+/**
+ * Fold a `GetServersAtAddress` reply into structs.
+ *
+ * @param body {json.Value} the decoded response
+ * @param address {string} the address asked about, for the message
+ * @return {list of GameServer} the servers
+ * @throws {Error} kind "steam" when Steam refused the address, or on a reply
+ *         of another shape
+ * @internal
+ */
+func gameServersFrom(body as json.Value, address as string) {
+    if (not requireBool($body, "/response/success")) {
+        raiseError("Steam lists no servers at " + $address + ": " +
+            excerpt(nodeString($body, "/response/message")));
+    }
+    def out as list of GameServer init [];
+    for (def i in 0..nodeLength($body, "/response/servers")) {
+        $out[] = gameServerFrom(nodeItem($body, "/response/servers", $i));
+    }
+    return $out;
 }
 
 /**
@@ -374,7 +395,7 @@ func appListPageFrom(body as json.Value) {
  */
 func gameServerFrom(node as json.Value) {
     return GameServer{
-        address: nodeString($node, "/addr"),
+        address: requireString($node, "/addr"),
         appId: nodeInt($node, "/appid"),
         gameDir: nodeString($node, "/gamedir"),
         region: nodeInt($node, "/region"),

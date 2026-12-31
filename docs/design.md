@@ -26,16 +26,18 @@ no Steam login session.
   community and change without notice; that belongs in a deck that can
   release on its own schedule.
 - **One plain `Client` value.** It carries the key, language, country,
-  currency, timeout, retries, backoff and the verbose flag; builders return
+  currency, timeouts, retries, backoff and the verbose flag; builders return
   copies. `client("")` is valid: keyless endpoints work, keyed ones refuse
   locally before any request. `clientFromEnv` reads `STEAM_API_KEY`,
   `STEAM_LANGUAGE` and `STEAM_COUNTRY`; `STEAM_VERBOSE` seeds verbose mode.
-- **One request path per host.** Web API requests add the key as a `key`
+- **One request path per host.** Web API GETs add the key as a `key`
   parameter; storefront and market requests never carry it. The
-  `ISteamRemoteStorage` lookups only answer a form POST, so they get one.
+  `ISteamRemoteStorage` lookups only answer a form POST, so they get one,
+  without the key: they are keyless.
 - **Steam ids are strings.** Every id argument accepts the 64-bit, SteamID2
   (`STEAM_X:Y:Z`) and SteamID3 (`[U:1:N]`) forms; `resolveAccount` also
-  takes a vanity name or profile URL (which needs a key). Batched id lists
+  takes a vanity name or `/id/` URL (which needs a key) and a `/profiles/`
+  URL, and refuses any other URL instead of asking Steam for it. Batched id lists
   are cut to each endpoint's limit. `UNIVERSE_MAX` is 5, not the 8-bit
   field's maximum, because a larger universe overflows the 64-bit id when
   shifted, and a shift wraps silently.
@@ -54,7 +56,20 @@ no Steam login session.
   range.
 - **Private profiles are not errors.** Where Steam signals a private
   profile rather than a failure (a `success` false on groups, for example),
-  the verb returns an empty result.
+  the verb returns an empty result. `GetFriendList` signals it with HTTP
+  401; the deck reads that as an empty list, although an invalid key gets the
+  same status, because any other keyed call reports the key.
+- **Absent is not malformed.** Steam leaves out what a profile does not
+  share, so an absent optional field reads as `""`, 0, false or an empty
+  list. A present value of the wrong type, a number that does not parse or
+  fit, an enclosing value that is no object, and a missing id, count or
+  `success` flag are errors. The storefront writes an empty object as `[]`,
+  which reads as one.
+- **Every page of the trade offers.** `tradeOffers` follows `next_cursor` and
+  ends when it is 0 or does not move. More than `TRADE_OFFER_PAGES` pages is
+  kind `"limit"`, not a short list.
+- **Statistics are floats.** Steam's are integers, floats or average rates,
+  and the reply does not say which.
 - **Careful markup stripping.** `plainText` treats a bracketed run as
   markup only when it opens with a tag name and closes within
   `MARKUP_SPAN` code points, so prose such as `2 < 3` or
@@ -74,26 +89,32 @@ Generic kinds:
 
 - a reply body past `MAX_RESPONSE_BYTES`, or a JSON reply past the
   decoder's nesting or node cap, is kind `"limit"`;
-- a reply that does not arrive within the timeout is kind `"timeout"`, a
-  connection closed mid-reply `"closed"`, a cancelled task `"cancelled"`,
-  all passed on unchanged;
+- a reply that does not arrive within the idle timeout or the call's
+  deadline is kind `"timeout"`, a connection closed mid-reply `"closed"`, a
+  cancelled task `"cancelled"`;
 - a host that cannot be reached (refused, reset, unreachable, no DNS answer,
   a failed TLS handshake, closed before any reply) is the transport's
   `net.NetError` (kind `"net"`), passed on unchanged with `reason`, `op`,
   `sent` and `replied`;
-- any other transport failure (a malformed reply) is a `SteamError` with
-  status 0.
+- any other transport failure (a malformed reply) and a reply of another
+  shape are a `SteamError` with status 0; the latter names the field as a
+  JSON Pointer.
 
 ## Security and limits
 
-- The key goes only to the Web API host, as a query parameter. Error
-  messages name the URL without its query string, so they never carry the
-  key; a `net.NetError` names only host and port.
-- Verbose mode prints each request with `key`, `access_token`, `token` and
-  `login_token` redacted.
+- The key goes only to the Web API host, as a query parameter. A redirect
+  from that host is not followed: the API sends none, and a followed one
+  repeats a form body to the host it names.
+- Error messages name the URL without its query string, so they never carry
+  the key; a `net.NetError` names only host and port.
+- Verbose mode redacts every parameter whose name contains `key`, `token`,
+  `secret` or `password`, in any case, and prints names form-encoded, so a
+  name cannot forge a line.
 - Replies are capped at `MAX_RESPONSE_BYTES` (32 MiB; the app catalogue is
-  megabytes); requests time out after `DEFAULT_TIMEOUT_MS` (15 s) and
-  follow at most 3 redirects.
+  megabytes); a read waits at most `DEFAULT_TIMEOUT_MS` (15 s) for the next
+  bytes and a whole call, retries included, at most
+  `DEFAULT_REQUEST_TIMEOUT_MS` (60 s). Storefront and market requests follow
+  at most 3 redirects.
 - Retries are the `rest` module's: `DEFAULT_RETRIES` (2) with
   `DEFAULT_BACKOFF_MS` (500 ms) backoff, adjustable per client. The deck
   repeats nothing itself.
@@ -103,9 +124,10 @@ Generic kinds:
 - No overlay touches the network. Network verbs are tested up to the
   argument check that fails before the request (a keyless client, a bad
   id), and every reply fold is tested against inline JSON fixtures shaped
-  like Steam's answers. About 196 tests.
-- Transport failures and refusals are tested against a closed loopback port
-  and canned loopback answers through the request helpers.
+  like Steam's answers. About 220 tests.
+- Transport failures, refusals, deadlines, redirects and paging are tested
+  against a closed loopback port and canned loopback answers through the
+  request helpers.
 - The examples need live endpoints and usually a key, so the gate only
   parses and lints them; they are read-only.
 

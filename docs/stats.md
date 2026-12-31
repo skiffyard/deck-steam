@@ -51,7 +51,8 @@ Steam will not report achievements for app 620:
 ## Statistics
 
 `userStats` returns the counters a game keeps for a player (shots fired,
-distance travelled), empty when the game keeps none.
+distance travelled), empty when the game keeps none. `value` is a float: a
+ratio or an average has a fraction.
 
 ## The schema
 

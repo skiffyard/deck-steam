@@ -57,7 +57,8 @@ for (def s in steam.serversAtAddress($c, "208.78.164.10")) {
 ```
 
 An address alone lists every server on the host; `:port` narrows it to one.
-An address with no servers gives an empty list.
+An address with no servers gives an empty list; one Steam™ refuses throws
+with its reason.
 
 ## Image URLs (no request)
 

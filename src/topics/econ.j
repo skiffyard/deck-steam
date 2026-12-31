@@ -31,6 +31,11 @@ export def const TRADE_DECLINED as int init 7;
 export def const TRADE_IN_ESCROW as int init 11;
 
 /**
+ * The most pages `tradeOffers` reads.
+ */
+export def const TRADE_OFFER_PAGES as int init 100;
+
+/**
  * One item on one side of a trade offer, named by catalogue coordinates.
  * A title takes a separate `ISteamEconomy` class lookup, which this deck
  * does not make.
@@ -151,6 +156,7 @@ export func tradeOffersSummary(c as Client, timeCutoff as int) as TradeOffersSum
     }
     def params as map of string to string init {"time_last_visit": convert.toString($timeCutoff)};
     def body as json.Value init apiGet($c, "IEconService", "GetTradeOffersSummary", 1, $params);
+    requireObject($body, "/response");
     return TradeOffersSummary{
         pendingReceived: nodeInt($body, "/response/pending_received_count"),
         newReceived: nodeInt($body, "/response/new_received_count"),
@@ -166,7 +172,8 @@ export func tradeOffersSummary(c as Client, timeCutoff as int) as TradeOffersSum
 /**
  * List the trade offers of the key's own account. There is no `steamid`
  * parameter: an offer is private to its parties. Item descriptions are not
- * requested.
+ * requested. Steam answers a long list in pages, each a request; every page
+ * is read, up to `TRADE_OFFER_PAGES`.
  *
  * @param c {Client} an API client with a key
  * @param getSent {bool} include offers the account has made
@@ -174,7 +181,8 @@ export func tradeOffersSummary(c as Client, timeCutoff as int) as TradeOffersSum
  * @param activeOnly {bool} skip offers that are already settled
  * @return {TradeOffers} the offers, in the two directions
  * @throws {Error} kind "steam" without a key, when both directions are
- *                 off, or on a broken reply
+ *                 off, or on a broken reply; kind "limit" when offers
+ *                 remain after `TRADE_OFFER_PAGES` pages
  * @example
  *   def t as steam.TradeOffers init steam.tradeOffers($c, false, true, true);
  *   for (def o in $t.received) {
@@ -186,6 +194,27 @@ export func tradeOffers(
     getSent as bool,
     getReceived as bool,
     activeOnly as bool) as TradeOffers {
+    return tradeOffersAt(API_BASE, $c, $getSent, $getReceived, $activeOnly);
+}
+
+/**
+ * `tradeOffers` against a given host.
+ *
+ * @param base {string} the host to talk to
+ * @param c {Client} an API client with a key
+ * @param getSent {bool} include offers the account has made
+ * @param getReceived {bool} include offers made to the account
+ * @param activeOnly {bool} skip offers that are already settled
+ * @return {TradeOffers} the offers of every page
+ * @throws {Error} as `tradeOffers`
+ * @internal
+ */
+func tradeOffersAt(
+    base as string,
+    c as Client,
+    getSent as bool,
+    getReceived as bool,
+    activeOnly as bool) {
     requireKey($c, "reading trade offers");
     if (not $getSent and not $getReceived) {
         raiseError("ask for sent offers, received offers, or both");
@@ -196,10 +225,36 @@ export func tradeOffers(
         "active_only": boolParam($activeOnly),
         "get_descriptions": "0"
     };
-    def body as json.Value init apiGet($c, "IEconService", "GetTradeOffers", 1, $params);
-    return TradeOffers{
-        sent: tradeOfferListFrom($body, "/response/trade_offers_sent"),
-        received: tradeOfferListFrom($body, "/response/trade_offers_received")
+    def sent as list of TradeOffer init [];
+    def received as list of TradeOffer init [];
+    def cursor as int init 0;
+    for (def page in 0..TRADE_OFFER_PAGES) {
+        if ($cursor != 0) {
+            $params["cursor"] = convert.toString($cursor);
+        }
+        def body as json.Value init apiGetAt(
+            $base,
+            $c,
+            "IEconService",
+            "GetTradeOffers",
+            1,
+            $params);
+        requireObject($body, "/response");
+        for (def o in tradeOfferListFrom($body, "/response/trade_offers_sent")) {
+            $sent[] = $o;
+        }
+        for (def o in tradeOfferListFrom($body, "/response/trade_offers_received")) {
+            $received[] = $o;
+        }
+        def next as int init nodeInt($body, "/response/next_cursor");
+        if ($next == 0 or $next == $cursor) {
+            return TradeOffers{sent: $sent, received: $received};
+        }
+        $cursor = $next;
+    }
+    throw Error{
+        kind: "limit",
+        message: "more trade offers remain after " + convert.toString(TRADE_OFFER_PAGES) + " pages"
     };
 }
 
@@ -220,7 +275,7 @@ export func tradeOffer(c as Client, tradeOfferId as string) as TradeOffer {
     }
     def params as map of string to string init {"tradeofferid": $id, "language": $c.language};
     def body as json.Value init apiGet($c, "IEconService", "GetTradeOffer", 1, $params);
-    if (not json.has($body, "/response/offer")) {
+    if (nodeKind($body, "/response/offer") == "missing") {
         raiseError("no trade offer " + $id + " is visible to this key");
     }
     return tradeOfferFrom(json.get($body, "/response/offer"));
@@ -329,10 +384,10 @@ func tradeOfferFrom(node as json.Value) {
         $otherId = steamId64FromAccountId($other);
     }
     return TradeOffer{
-        tradeOfferId: nodeString($node, "/tradeofferid"),
+        tradeOfferId: requireString($node, "/tradeofferid"),
         otherSteamId: $otherId,
         message: nodeString($node, "/message"),
-        state: nodeInt($node, "/trade_offer_state"),
+        state: requireInt($node, "/trade_offer_state"),
         isOurOffer: nodeBool($node, "/is_our_offer"),
         timeCreated: nodeInt($node, "/time_created"),
         timeUpdated: nodeInt($node, "/time_updated"),
@@ -377,13 +432,14 @@ func tradeAssetsFrom(node as json.Value, ptr as string) {
  */
 func assetPriceFrom(node as json.Value) {
     def prices as map of string to int init {};
-    if (json.has($node, "/prices") and json.typeOf($node, "/prices") == "map") {
+    if (nodeKind($node, "/prices") != "missing") {
+        requireObject($node, "/prices");
         for (def code in json.keys($node, "/prices")) {
-            $prices[$code] = nodeInt($node, "/prices/" + $code);
+            $prices[$code] = requireInt($node, "/prices/" + pointerKey($code));
         }
     }
     return AssetPrice{
-        classId: nodeString($node, "/classid"),
+        classId: requireString($node, "/classid"),
         name: nodeString($node, "/name"),
         date: nodeString($node, "/date"),
         prices: $prices

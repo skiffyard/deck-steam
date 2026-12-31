@@ -74,7 +74,8 @@ func testGameSchemaFrom() {
                 ],
                 "stats": [
                     {"name": "PORTALS_PLACED", "defaultvalue": 0, "displayName": "Portals"},
-                    {"name": "STEPS", "defaultvalue": 7}
+                    {"name": "STEPS", "defaultvalue": 7},
+                    {"name": "RATIO", "defaultvalue": 0.5}
                 ]
             }
         }
@@ -89,9 +90,10 @@ func testGameSchemaFrom() {
     testing.assertEqual($schema.achievements[0].iconGray, "https://img.example/a_gray.jpg");
     testing.assertTrue($schema.achievements[1].hidden);
     testing.assertEqual($schema.achievements[1].description, "");
-    testing.assertEqual(len($schema.stats), 2);
+    testing.assertEqual(len($schema.stats), 3);
+    testing.assertEqual($schema.stats[2].defaultValue, 0.5);
     testing.assertEqual($schema.stats[0].displayName, "Portals");
-    testing.assertEqual($schema.stats[1].defaultValue, 7);
+    testing.assertEqual($schema.stats[1].defaultValue, 7.0);
 }
 
 func testGameSchemaFromEmptyGame() {
@@ -100,6 +102,45 @@ func testGameSchemaFromEmptyGame() {
     testing.assertEqual($schema.gameName, "");
     testing.assertEqual(len($schema.achievements), 0);
     testing.assertEqual(len($schema.stats), 0);
+}
+
+func testStatValuesKeepTheirFraction() {
+    def got as list of StatValue init statValuesFrom(json.decode('{"playerstats": {"stats": [
+        {"name": "kd_ratio", "value": 0.75},
+        {"name": "avg", "value": -2.9},
+        {"name": "kills", "value": 12}
+    ]}}'));
+    testing.assertEqual($got[0].value, 0.75);
+    testing.assertEqual($got[1].value, -2.9);
+    testing.assertEqual($got[2].value, 12.0);
+    testing.assertEqual(len(statValuesFrom(json.decode('{"playerstats": {}}'))), 0);
+    testing.assertEqual(len(statValuesFrom(json.decode("\{\}"))), 0);
+    testing.assertThrows("statWithoutValue", "steam");
+    testing.assertThrows("statsOfAnotherShape", "steam");
+}
+
+func statWithoutValue() {
+    statValuesFrom(json.decode('{"playerstats": {"stats": [{"name": "x"}]}}'));
+}
+
+func statsOfAnotherShape() {
+    statValuesFrom(json.decode('{"error": "internal"}'));
+}
+
+func testPlayerCountFrom() {
+    testing.assertEqual(
+        playerCountFrom(json.decode('{"response": {"result": 1, "player_count": 5}}'), 440),
+        5);
+    testing.assertThrows("countMissing", "steam");
+    testing.assertThrows("countRefused", "steam");
+}
+
+func countMissing() {
+    playerCountFrom(json.decode('{"response": {"result": 1}}'), 440);
+}
+
+func countRefused() {
+    playerCountFrom(json.decode('{"response": {"result": 42}}'), 440);
 }
 
 func testStatsRefusal() {

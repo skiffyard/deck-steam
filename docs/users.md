@@ -54,9 +54,9 @@ Steam sets `gameId` to `"0"` rather than omitting it when nothing is played.
 it.
 
 `resolveAccount` is the call for user input. It accepts an id in any
-notation (no request, no key), a vanity name, or a pasted profile URL, from
-which it cuts `/id/`, a `?query`, a `#fragment` and trailing slashes. It
-throws when nothing matches:
+notation or in a pasted `/profiles/<id>` URL (no request, no key), a vanity
+name, or an `/id/<name>` URL; a `?query`, a `#fragment` and trailing slashes
+are cut. It throws on any other URL and when nothing matches:
 
 ```jennifer
 def id as string init steam.resolveAccount($c, $whateverTheUserTyped);
@@ -64,7 +64,8 @@ def id as string init steam.resolveAccount($c, $whateverTheUserTyped);
 
 ## Friends and groups
 
-A private friend list comes back empty, not as an error. Each `Friend` has
+A private friend list, which Steam refuses with HTTP 401, comes back empty.
+An invalid key gets the same status, so check a new key with another call. Each `Friend` has
 `friendSince` as a Unix time. `userGroups` returns the group id64s, empty
 for a private profile; `groupUrl` links one.
 
