@@ -154,12 +154,8 @@ func offersOf(answers as list of string) {
     def out as map of string to string init {};
     try {
         def ids as list of string init [];
-        for (def o in tradeOffersAt(
-            "http://" + net.address($l),
-            client("k"),
-            true,
-            true,
-            false).sent) {
+        def address as string init "http://" + net.address($l);
+        for (def o in tradeOffersAt($address, client("k"), true, true, false).sent) {
             $ids[] = $o.tradeOfferId;
         }
         $out["ids"] = strings.join($ids, ",");
